@@ -29,8 +29,11 @@ export function useUnreadNotificationCount(): number {
       return;
     }
     try {
-      const res = await notificationsApi.list({ unreadOnly: true });
-      setCount(res.notifications.length);
+      // The count comes from `pagination.total`, not the rows: the endpoint pages
+      // (30 by default, 100 max), so counting the array pinned the badge at 30 for
+      // anyone with more unread than one page. `limit: 1` because no row is read.
+      const res = await notificationsApi.list({ unreadOnly: true, limit: 1 });
+      setCount(res.pagination.total);
     } catch {
       setCount(0);
     }
