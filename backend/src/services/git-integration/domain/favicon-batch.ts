@@ -20,6 +20,8 @@ import { supabaseAdmin } from "../../../shared/supabase/client.js";
 import type { Json } from "../../../shared/supabase/types.js";
 import {
   parseJsonField,
+  readAnalysisCacheForRepos,
+  repoBranchKey,
   updateAnalysisCache,
   writeAnalysisCache,
   type CacheLogger,
@@ -85,7 +87,7 @@ async function latestDeployIdsFor(
 
   const latest = new Map<string, string>();
   for (const row of data ?? []) {
-    const key = `${row.repo}@${row.branch}`;
+    const key = repoBranchKey(row.repo, row.branch);
     if (!latest.has(key)) latest.set(key, row.id);
   }
   return latest;
@@ -96,20 +98,15 @@ export async function resolveFaviconsBatch(
   requested: FaviconBatchRequest[],
   logger: CacheLogger,
 ): Promise<FaviconBatchResult[]> {
-  const db = supabaseAdmin;
   const wanted = requested.map((entry) => ({ ...entry, branch: entry.branch || "main" }));
   const repoKeys = [...new Set(wanted.map((entry) => entry.repo))];
 
   // One read for every row, instead of one per project.
-  const { data: rows } = await db
-    .from("analysis_cache")
-    .select("repo, branch, result")
-    .eq("organization_id", tenantId)
-    .in("repo", repoKeys);
+  const rows = await readAnalysisCacheForRepos(tenantId, repoKeys);
 
   const cached = new Map<string, FaviconCache | null>();
-  for (const row of rows ?? []) {
-    cached.set(`${row.repo}@${row.branch}`, parseJsonField<FaviconCache>(row.result));
+  for (const [key, result] of rows) {
+    cached.set(key, parseJsonField<FaviconCache>(result));
   }
 
   const deployIds = await latestDeployIdsFor(tenantId, repoKeys);
@@ -118,7 +115,7 @@ export async function resolveFaviconsBatch(
   const misses: typeof wanted = [];
 
   for (const entry of wanted) {
-    const key = `${entry.repo}@${entry.branch}`;
+    const key = repoBranchKey(entry.repo, entry.branch);
     const existing = cached.get(key)?.repoFavicon;
     if (!existing) {
       misses.push(entry);
@@ -146,14 +143,14 @@ export async function resolveFaviconsBatch(
       const ref = parseRepositoryRef(entry.repo);
       if (!ref) return null;
       try {
-        const deployId = deployIds.get(`${entry.repo}@${entry.branch}`) ?? null;
+        const deployId = deployIds.get(repoBranchKey(entry.repo, entry.branch)) ?? null;
         const connection = await getConnectionForTenant(entry.connectionId!, tenantId);
         const favicon = await resolveRepoFaviconDataUrl(
           connection,
           { owner: ref.owner, repo: ref.repo, branch: entry.branch },
           { rootDirectory: entry.rootDirectory, webDirectory: entry.webDirectory },
         );
-        const previous = cached.get(`${entry.repo}@${entry.branch}`);
+        const previous = cached.get(repoBranchKey(entry.repo, entry.branch));
         const merged = {
           ...(previous ?? {}),
           repoFavicon: {

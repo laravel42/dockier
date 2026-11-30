@@ -81,6 +81,123 @@ export function cacheFreshSince(table: keyof typeof CACHE_TTL_MS, now = Date.now
   return new Date(now - CACHE_TTL_MS[table]).toISOString();
 }
 
+// ─── Cache Reads ───────────────────────────────────────────────────
+
+/**
+ * Lookup key for the repo-and-branch-keyed cache tables. Rows are keyed by
+ * BOTH, so both belong in the key; a repo-only key serves one branch's
+ * analysis for another.
+ */
+export function repoBranchKey(repo: string, branch: string): string {
+  return `${repo}@${branch}`;
+}
+
+/*
+  The reads below deliberately ignore a query error the same way the inline
+  reads they replaced did: a cache read that fails returns null and the caller
+  falls through to its uncached path, which is the right outcome for a cache.
+  They return the row's `result` UNPARSED — every caller parses it into its own
+  shape with `parseJsonField`, and a stale row is sometimes discarded without
+  ever being parsed.
+
+  Every read carries the tenant filter, because these tables are keyed by
+  (organization_id, repo, branch) and nothing else stops one organization from
+  reading another's analysis. Keeping them here, next to the writes, is what
+  makes that filter one line to audit instead of nine.
+*/
+
+/**
+ * One repo-scoped cache row (stats/stack), subject to the table's TTL.
+ * Mirrors {@link writeRepoCache}.
+ */
+export async function readRepoCache(
+  table: "stats_cache" | "stack_cache",
+  tenantId: string,
+  repoKey: string,
+  branch: string,
+): Promise<unknown> {
+  const { data } = await supabaseAdmin
+    .from(table)
+    .select("result")
+    .eq("organization_id", tenantId)
+    .gt("created_at", cacheFreshSince(table))
+    .eq("repo", repoKey)
+    .eq("branch", branch)
+    .maybeSingle();
+  return data?.result ?? null;
+}
+
+/**
+ * Repo-scoped cache rows for many repos in one round trip, keyed by
+ * {@link repoBranchKey}. The TTL applies here too — a page of list-view badges
+ * must not be served from rows the single-repo route would refuse.
+ *
+ * The branch is matched in memory rather than in the query: filtering on repo
+ * alone keeps this to one request for the whole page.
+ */
+export async function readRepoCacheForRepos(
+  table: "stats_cache" | "stack_cache",
+  tenantId: string,
+  repoKeys: string[],
+): Promise<Map<string, unknown>> {
+  const { data } = await supabaseAdmin
+    .from(table)
+    .select("repo, branch, result")
+    .eq("organization_id", tenantId)
+    .gt("created_at", cacheFreshSince(table))
+    .in("repo", repoKeys);
+  return new Map((data ?? []).map((row) => [repoBranchKey(row.repo, row.branch), row.result]));
+}
+
+/**
+ * One analysis cache row, with the commit it describes so the caller can decide
+ * staleness through {@link isAnalysisStale}.
+ *
+ * No TTL: this table is keyed by commit, not by age (see `CACHE_TTL_MS`, which
+ * covers only the two tables that are not).
+ */
+export async function readAnalysisCache(
+  tenantId: string,
+  repoKey: string,
+  branch: string,
+): Promise<{ result: unknown; commitSha: string | null } | null> {
+  const { data } = await supabaseAdmin
+    .from("analysis_cache")
+    .select("result, commit_sha")
+    .eq("organization_id", tenantId)
+    .eq("repo", repoKey)
+    .eq("branch", branch)
+    .maybeSingle();
+  if (!data?.result) return null;
+  return { result: data.result, commitSha: data.commit_sha };
+}
+
+/** Analysis cache rows for many repos in one round trip, keyed by {@link repoBranchKey}. */
+export async function readAnalysisCacheForRepos(
+  tenantId: string,
+  repoKeys: string[],
+): Promise<Map<string, unknown>> {
+  const { data } = await supabaseAdmin
+    .from("analysis_cache")
+    .select("repo, branch, result")
+    .eq("organization_id", tenantId)
+    .in("repo", repoKeys);
+  return new Map((data ?? []).map((row) => [repoBranchKey(row.repo, row.branch), row.result]));
+}
+
+/**
+ * The project's cached schema analysis. Keyed by project, which is already
+ * tenant-scoped by the caller's project permission check.
+ */
+export async function readSensitiveCache(projectId: string): Promise<unknown> {
+  const { data } = await supabaseAdmin
+    .from("sensitive_cache")
+    .select("result")
+    .eq("project_id", projectId)
+    .maybeSingle();
+  return data?.result ?? null;
+}
+
 // ─── Cache Writes ──────────────────────────────────────────────────
 
 export interface RepoCacheParams {

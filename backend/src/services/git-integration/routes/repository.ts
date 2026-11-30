@@ -6,13 +6,12 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { getAuth } from "../../../shared/auth/auth.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
 import { tenantRateLimit } from "../../../shared/http/rate-limit.js";
 import { PERMISSIONS } from "../../../shared/permissions/constants.js";
 import { fetchRepoFile } from "../domain/providers/provider-client.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { getGitProvider, type RepoStats } from "../domain/providers/git-provider.js";
-import { cacheFreshSince, parseJsonField, writeRepoCache } from "../domain/cache.js";
+import { parseJsonField, readRepoCache, writeRepoCache } from "../domain/cache.js";
 import { requireConnection, isPlaceholderStats, needsContributorProfileRefresh } from "./shared.js";
 import { planIssueFix, applyIssueFix, type FixIssuePlan } from "../domain/ai/fix-issue-ai.js";
 import { generatePRReview, postPRReview } from "../domain/ai/review-pr-ai.js";
@@ -22,7 +21,6 @@ import { env } from "../../../shared/config.js";
 
 export async function registerRepositoryRoutes(app: FastifyInstance) {
   const typed = app.withTypeProvider<ZodTypeProvider>();
-  const db = supabaseAdmin;
   const log = app.log;
 
   typed.post(
@@ -272,9 +270,9 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
       const repoKey = `${request.query.owner}/${request.query.repo}`;
       const branch = request.query.branch || "main";
       if (!request.query.refresh) {
-        const cached = await db.from("stats_cache").select("result").eq("organization_id", auth.tenantId).gt("created_at", cacheFreshSince("stats_cache")).eq("repo", repoKey).eq("branch", branch).maybeSingle();
-        if (cached.data?.result) {
-          const parsed = parseJsonField<RepoStats>(cached.data.result)!;
+        const cached = await readRepoCache("stats_cache", auth.tenantId, repoKey, branch);
+        if (cached) {
+          const parsed = parseJsonField<RepoStats>(cached)!;
           if (!isPlaceholderStats(parsed) && !needsContributorProfileRefresh(parsed, conn.provider)) {
             return parsed;
           }

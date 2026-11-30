@@ -6,7 +6,6 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { getAuth } from "../../../shared/auth/auth.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
 import type { Json } from "../../../shared/supabase/types.js";
 import { analyzeSensitiveDataFromText, detectDbEngine, getHeadCommitSha, runRepoAnalysis } from "../domain/analysis.js";
 import { getRepoFileTree } from "../domain/providers/provider-client.js";
@@ -30,15 +29,19 @@ import {
   updateAnalysisCache,
   writeSensitiveCache,
   getLatestSuccessfulDeployId,
-  cacheFreshSince,
+  readRepoCache,
+  readRepoCacheForRepos,
+  readAnalysisCache,
+  readAnalysisCacheForRepos,
+  readSensitiveCache,
+  repoBranchKey,
 } from "../domain/cache.js";
 import { requireConnection } from "./shared.js";
-import { badgeCacheKey, badgesFromAnalysisResult, badgesFromStackResult } from "../domain/badges.js";
+import { badgesFromAnalysisResult, badgesFromStackResult } from "../domain/badges.js";
 import { resolveFaviconsBatch } from "../domain/favicon-batch.js";
 
 export async function registerAnalysisRoutes(app: FastifyInstance) {
   const typed = app.withTypeProvider<ZodTypeProvider>();
-  const db = supabaseAdmin;
   const log = app.log;
 
   typed.get(
@@ -64,9 +67,9 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
       const conn = await requireConnection(request.params.connectionId, auth.tenantId);
       const branch = request.query.branch || "main";
       const repoKey = `${request.query.owner}/${request.query.repo}`;
-      const cached = await db.from("stack_cache").select("result").eq("organization_id", auth.tenantId).gt("created_at", cacheFreshSince("stack_cache")).eq("repo", repoKey).eq("branch", branch).maybeSingle();
-      if (cached.data?.result) {
-        return { stack: parseJsonField(cached.data.result), cached: true };
+      const cached = await readRepoCache("stack_cache", auth.tenantId, repoKey, branch);
+      if (cached) {
+        return { stack: parseJsonField(cached), cached: true };
       }
 
       const files = await getRepoFileTree(conn, { owner: request.query.owner, repo: request.query.repo, branch });
@@ -139,8 +142,8 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
     },
     async (request) => {
       if (request.body.projectId && !request.body.schema.trim()) {
-        const cached = await db.from("sensitive_cache").select("result").eq("project_id", request.body.projectId).maybeSingle();
-        if (cached.data?.result) return parseJsonField(cached.data.result)!;
+        const cached = await readSensitiveCache(request.body.projectId);
+        if (cached) return parseJsonField(cached)!;
       }
 
       const result = analyzeSensitiveDataFromText(request.body.schema);
@@ -167,15 +170,15 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
       const branch = request.query.branch || "main";
       const repo = request.query.repo;
 
-      const stackCached = await db.from("stack_cache").select("result").eq("organization_id", auth.tenantId).gt("created_at", cacheFreshSince("stack_cache")).eq("repo", repo).eq("branch", branch).maybeSingle();
-      if (stackCached.data?.result) {
-        const badges = badgesFromStackResult(parseJsonField(stackCached.data.result));
+      const stackCached = await readRepoCache("stack_cache", auth.tenantId, repo, branch);
+      if (stackCached) {
+        const badges = badgesFromStackResult(parseJsonField(stackCached));
         if (badges.length > 0) return { badges };
       }
 
-      const analysisCached = await db.from("analysis_cache").select("result").eq("organization_id", auth.tenantId).eq("repo", repo).eq("branch", branch).maybeSingle();
-      if (analysisCached.data?.result) {
-        const badges = badgesFromAnalysisResult(parseJsonField(analysisCached.data.result));
+      const analysisCached = await readAnalysisCache(auth.tenantId, repo, branch);
+      if (analysisCached) {
+        const badges = badgesFromAnalysisResult(parseJsonField(analysisCached.result));
         const hasFramework = badges.some((item) => item.category === "framework");
         // With a connection in hand, a frameworkless hit is worth re-analysing
         // below; without one, what is cached is all there will ever be.
@@ -268,25 +271,15 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
       }));
       const repoKeys = [...new Set(wanted.map((entry) => entry.repo))];
 
-      // Both tables are keyed (organization_id, repo, branch); filtering on repo
-      // and matching the branch in memory keeps this to one round trip each.
-      const [stackRows, analysisRows] = await Promise.all([
-        db.from("stack_cache").select("repo, branch, result").eq("organization_id", auth.tenantId).gt("created_at", cacheFreshSince("stack_cache")).in("repo", repoKeys),
-        db.from("analysis_cache").select("repo, branch, result").eq("organization_id", auth.tenantId).in("repo", repoKeys),
+      // One round trip per table for the whole page, not one per project.
+      const [fromStack, fromAnalysis] = await Promise.all([
+        readRepoCacheForRepos("stack_cache", auth.tenantId, repoKeys),
+        readAnalysisCacheForRepos(auth.tenantId, repoKeys),
       ]);
-
-      const fromStack = new Map<string, unknown>();
-      for (const row of stackRows.data ?? []) {
-        fromStack.set(badgeCacheKey(row.repo, row.branch), row.result);
-      }
-      const fromAnalysis = new Map<string, unknown>();
-      for (const row of analysisRows.data ?? []) {
-        fromAnalysis.set(badgeCacheKey(row.repo, row.branch), row.result);
-      }
 
       const results: Array<{ repo: string; branch: string; badges: ReturnType<typeof badgesFromStackResult> }> = [];
       for (const entry of wanted) {
-        const key = badgeCacheKey(entry.repo, entry.branch);
+        const key = repoBranchKey(entry.repo, entry.branch);
 
         // Same precedence as the single route: the stack analysis wins when present.
         const stackResult = fromStack.get(key);
@@ -389,8 +382,8 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
 
       type FaviconCache = { repoFavicon?: RepoFaviconCacheEntry };
       const latestDeployId = await getLatestSuccessfulDeployId(auth.tenantId, repo, branch);
-      const analysisCached = await db.from("analysis_cache").select("result").eq("organization_id", auth.tenantId).eq("repo", repo).eq("branch", branch).maybeSingle();
-      const cachedResult = parseJsonField<FaviconCache>(analysisCached.data?.result);
+      const analysisCached = await readAnalysisCache(auth.tenantId, repo, branch);
+      const cachedResult = parseJsonField<FaviconCache>(analysisCached?.result);
       if (isRepoFaviconCacheValid(cachedResult?.repoFavicon, latestDeployId)) {
         const cachedUrl = cachedResult!.repoFavicon!.dataUrl;
         return {
@@ -478,15 +471,15 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
       // deploy wizard, both of which look at one project at a time.
       const [headSha, cached] = await Promise.all([
         getHeadCommitSha(conn, ref),
-        db.from("analysis_cache").select("result, commit_sha").eq("organization_id", auth.tenantId).eq("repo", repoKey).eq("branch", branch).maybeSingle(),
+        readAnalysisCache(auth.tenantId, repoKey, branch),
       ]);
 
       // A stale row falls through to the full analysis below, which overwrites
       // it. That drops the `repoFavicon` the favicon route may have merged in —
       // correct, since the push that moved HEAD can have changed the icon too,
       // and that route re-resolves a missing one.
-      if (cached.data?.result && !isAnalysisStale(cached.data.commit_sha, headSha)) {
-        let parsed = parseJsonField<Record<string, unknown>>(cached.data.result)!;
+      if (cached && !isAnalysisStale(cached.commitSha, headSha)) {
+        let parsed = parseJsonField<Record<string, unknown>>(cached.result)!;
 
         // Backfill `detectedDbEngine` onto an analysis cached before the field
         // existed, so a stale row stops showing the AI's guessed DB engine.

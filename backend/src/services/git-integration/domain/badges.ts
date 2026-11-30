@@ -40,7 +40,3 @@ export function badgesFromAnalysisResult(result: unknown): TechBadge[] {
   }));
 }
 
-/** Cache rows are keyed by repo AND branch, so both belong in the lookup key. */
-export function badgeCacheKey(repo: string, branch: string): string {
-  return `${repo}@${branch}`;
-}
