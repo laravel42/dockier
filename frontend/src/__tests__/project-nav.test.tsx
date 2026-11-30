@@ -10,14 +10,17 @@ import {
   securityAlarm,
   sensitiveDataAlarm,
 } from "../pages/ProjectDetail/navAlarms";
+import { isMainTabVisible, type MainTab, type MainTabKey } from "../pages/ProjectDetail/projectTabs";
+import ProjectTabNav from "../pages/ProjectDetail/sections/ProjectTabNav";
+import type { PermissionKey } from "@/config/permissions";
 import type { Dependency } from "@/components/DeployWizard";
 import type { Deployment } from "@/types";
 import type { Scan } from "@/types/scan";
 
 /**
  * The nav rules from docs/delivery/project-detail-ia.md. These call the same
- * functions ProjectDescription calls — testing a copy of the rules would pass
- * happily while the component did something else.
+ * functions and render the same nav the project surface does — testing a copy
+ * of the rules would pass happily while the component did something else.
  */
 
 const deploy = (status: string) => ({ status }) as Deployment;
@@ -105,43 +108,53 @@ describe("alarm counts", () => {
   });
 });
 
-describe("grouped tablist keyboard", () => {
-  const TABS = [
-    { key: "overview", cluster: "understand" },
-    { key: "activity", cluster: "understand" },
-    { key: "security", cluster: "risk" },
-    { key: "settingsGeneral", cluster: "configure" },
-  ] as const;
-  const CLUSTERS = ["understand", "risk", "configure"] as const;
-  const KEYS = TABS.map((t) => t.key);
+describe("tab visibility", () => {
+  const grant = (...keys: PermissionKey[]) => (p: PermissionKey) => keys.includes(p);
+  const none = () => false;
 
-  const GroupedNav = () => {
-    const [active, setActive] = useState<(typeof KEYS)[number]>("overview");
+  it("gates each tab on its own permission, not a blanket project:view", () => {
+    const viewer = grant("project:view");
+    expect(isMainTabVisible("overview", viewer, false, true)).toBe(true);
+    expect(isMainTabVisible("security", viewer, false, true)).toBe(false);
+    expect(isMainTabVisible("deployments", viewer, false, true)).toBe(false);
+    expect(isMainTabVisible("security", grant("scan:view"), false, true)).toBe(true);
+    expect(isMainTabVisible("deployments", grant("deploy:view"), false, true)).toBe(true);
+  });
+
+  it("shows settings sections to the owner, and otherwise only with project:manage", () => {
+    expect(isMainTabVisible("settingsEnvironment", none, true, true)).toBe(true);
+    expect(isMainTabVisible("settingsEnvironment", grant("project:manage"), false, true)).toBe(true);
+    expect(isMainTabVisible("settingsEnvironment", grant("project:view"), false, true)).toBe(false);
+  });
+
+  it("hides a tab whose Runtime cluster is not visible, whatever the permissions", () => {
+    expect(isMainTabVisible("processes", grant("project:view"), true, false)).toBe(false);
+  });
+});
+
+describe("grouped tablist keyboard", () => {
+  // The real nav, with a representative slice of the real tab model: the
+  // keyboard contract has to hold against the component that ships.
+  const TABS = [
+    { key: "overview", label: "Overview", cluster: "understand" },
+    { key: "activity", label: "Activity", cluster: "understand" },
+    { key: "security", label: "Security", cluster: "risk" },
+    { key: "settingsGeneral", label: "General", cluster: "configure" },
+  ] as const satisfies readonly MainTab[];
+  const KEYS = TABS.map((t) => t.key) as MainTabKey[];
+
+  const GroupedNav = ({ alarms = {} }: { alarms?: Parameters<typeof ProjectTabNav>[0]["alarms"] }) => {
+    const [active, setActive] = useState<MainTabKey>("overview");
     const onKeyDown = useTabListKeyboard(KEYS, setActive, "both");
     return (
       <>
-        <div role="tablist" aria-label="Project sections">
-          {CLUSTERS.map((c) => (
-            // Presentational wrapper: the tablist must still own the tabs directly.
-            <div key={c} role="presentation">
-              <p aria-hidden="true">{c}</p>
-              {TABS.filter((t) => t.cluster === c).map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  role="tab"
-                  id={tabId(t.key)}
-                  aria-controls={panelId(t.key)}
-                  aria-selected={active === t.key}
-                  tabIndex={active === t.key ? 0 : -1}
-                  onKeyDown={(e) => onKeyDown(e, t.key)}
-                >
-                  {t.key}
-                </button>
-              ))}
-            </div>
-          ))}
-        </div>
+        <ProjectTabNav
+          tabs={TABS}
+          activeTab={active}
+          alarms={alarms}
+          onSelect={setActive}
+          onKeyDown={onKeyDown}
+        />
         <div role="tabpanel" id={panelId(active)} aria-labelledby={tabId(active)} />
       </>
     );
@@ -157,14 +170,14 @@ describe("grouped tablist keyboard", () => {
     const user = userEvent.setup();
     await user.tab();
 
-    await user.keyboard("{ArrowRight}"); // overview -> activity, same group
-    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("activity");
+    await user.keyboard("{ArrowRight}"); // Overview -> Activity, same group
+    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("Activity");
 
-    await user.keyboard("{ArrowRight}"); // activity -> security, crosses into "risk"
-    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("security");
+    await user.keyboard("{ArrowRight}"); // Activity -> Security, crosses into "Risk"
+    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("Security");
 
     await user.keyboard("{End}"); // jumps to the last tab in the last group
-    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("settingsGeneral");
+    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("General");
   });
 
   it("exposes exactly one tab stop across all groups", () => {
@@ -176,13 +189,20 @@ describe("grouped tablist keyboard", () => {
   it("keeps group headings out of the accessibility tree", () => {
     render(<GroupedNav />);
     // aria-hidden, so present in the DOM but never announced and never a tab stop.
-    expect(screen.getByText("understand")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Understand")).toHaveAttribute("aria-hidden", "true");
     expect(screen.queryAllByRole("heading")).toHaveLength(0);
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
-      "overview",
-      "activity",
-      "security",
-      "settingsGeneral",
+      "Overview",
+      "Activity",
+      "Security",
+      "General",
     ]);
+  });
+
+  it("names what an alarm badge counts instead of leaving a bare number", () => {
+    render(<GroupedNav alarms={{ security: securityAlarm([scan(2, 0, 0)])! }} />);
+    expect(screen.getByRole("tab", { name: /Security/ })).toHaveAccessibleName(
+      "Security22 errors needing attention",
+    );
   });
 });

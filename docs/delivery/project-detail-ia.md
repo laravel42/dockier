@@ -79,7 +79,7 @@ decoration that trains the eye to ignore the badge.
 | Tab | Counts | Source | Tone |
 |---|---|---|---|
 | **Security** | `errors + warnings` from the latest scan. Not `totalFindings` — infos are not action. | `recentScans[0].summary` | `danger` if `errors > 0`, else `warning` |
-| **Sensitive Data** | Detected sensitive fields | `uploadedSensitiveData` / `aiSensitiveResult`, already local to `ProjectDescription` | `caution` |
+| **Sensitive Data** | Detected sensitive fields | `uploadedSensitiveData` / `aiSensitiveResult`, held by `hooks/useSensitiveData.ts` | `caution` |
 | **Dependencies** | Outdated **or** vulnerable — not the total dependency count | `analysis.dependencies`, already a prop | `warning` |
 | **Deployments** | Nothing. A number here would compete with the posture line, which already states the last result. | — | — |
 | Overview · Activity · Commands · Settings | Nothing. Nothing here is ever "outstanding". | — | — |
@@ -126,7 +126,7 @@ tell empty from failed before this line can claim anything.
 ## What each downstream task inherits
 
 **C2 — grouped sidebar with counts.**
-`ProjectDescription` currently receives pre-rendered `securityPanel` / `deploysPanel` ReactNodes, not
+`ProjectTabs` currently receives pre-rendered `securityPanel` / `deploysPanel` ReactNodes, not
 data. It has `analysis` but **not** `recentScans` or `recentDeploys`. C2's first move is threading
 those two arrays down as props — without it, the Security and Deployments counts cannot be computed
 at all. Counts use the `danger`/`caution`/`warning` tokens from the signal ramp

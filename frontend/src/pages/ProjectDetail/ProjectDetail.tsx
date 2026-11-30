@@ -9,7 +9,7 @@ import RecentCommits from "./sections/RecentCommits";
 import RecentDeploys from "./sections/RecentDeploys";
 import { DeployInfraStatus } from "./sections/ProjectPostureLine";
 import RecentScans from "./sections/RecentScans";
-import ProjectDescription from "./sections/ProjectDescription";
+import ProjectTabs from "./sections/ProjectTabs";
 import IssueDetailModal from "./modals/IssueDetailModal";
 import PRDetailModal from "./modals/PRDetailModal";
 import FixPreviewModal from "./modals/FixPreviewModal";
@@ -280,7 +280,7 @@ export default function ProjectDetail() {
         domainRefreshKey={domainRefreshKey}
       />
 
-      <ProjectDescription
+      <ProjectTabs
         analysis={analysis}
         analysisLoading={analysisLoading}
         recentScans={recentScans}

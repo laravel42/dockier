@@ -4,7 +4,7 @@ import { classifyField, parseSqlSchema } from "../utils/sqlSensitivity";
 /**
  * This parser is the fallback the AI path falls back to, and its failure mode
  * is an empty list — which reads on screen as "this schema stores nothing
- * sensitive". It had no test while it lived inside ProjectDescription.tsx.
+ * sensitive". It had no test while it lived inside the project tabs component.
  */
 
 describe("classifyField", () => {
