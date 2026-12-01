@@ -14,6 +14,7 @@ import { analyzeComposeRepo } from "../domain/compose-analysis.js";
 import { resolveRepoFaviconDataUrl, isRepoFaviconCacheValid, isValidFaviconDataUrl, REPO_FAVICON_RESOLVER_VERSION, type RepoFaviconCacheEntry } from "../domain/repo-favicon.js";
 import { createMergeRequest, estimateFixMinutes, parseRepoKey, summarizeFindingTitle } from "../domain/ai/mr-generator.js";
 import { getFindingById } from "../../../shared/service-clients/findings.js";
+import { projectBelongsToTenant } from "../../../shared/service-clients/tenant-ownership.js";
 import { runAiAnalysisForRepo } from "../domain/ai/ai-analysis.js";
 import type { TechStackItem } from "../domain/tech-stack.js";
 import type { DetectedService } from "../domain/services.js";
@@ -141,6 +142,19 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
       },
     },
     async (request) => {
+      // projectId arrives in the body and keys both the cache read and the cache
+      // write, so it must be bound to the caller's tenant first. A project UUID is
+      // not a secret (it is in every deploy hook URL, and ex-members keep theirs),
+      // and sensitive_cache carries no organization_id of its own, so without this
+      // check a member of one organization could read another project's column
+      // classification — a map of where that tenant keeps regulated data — or
+      // overwrite it with their own analysis.
+      if (request.body.projectId) {
+        const auth = getAuth(request);
+        const owned = await projectBelongsToTenant(request.body.projectId, auth.tenantId);
+        if (!owned) throw app.httpErrors.notFound("Project not found");
+      }
+
       if (request.body.projectId && !request.body.schema.trim()) {
         const cached = await readSensitiveCache(request.body.projectId);
         if (cached) return parseJsonField(cached)!;
