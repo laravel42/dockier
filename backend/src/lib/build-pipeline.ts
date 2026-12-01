@@ -152,9 +152,21 @@ export async function cloneRepo(opts: CloneOptions): Promise<CloneResult> {
     // not stop that — it escapes quotes but leaves $ and ` live inside them.
     // Async, not execFileSync: a sync clone blocks the scan child's event loop,
     // its 10 s heartbeat never fires, and the 90 s stale check fails a healthy scan.
+    //
+    // core.symlinks=false: the tree is tenant-authored, so a committed symlink is
+    // attacker-chosen. Checked out normally, `.env.example` pointing at an absolute
+    // host path makes the analyzer read that file into the AI prompt, and a
+    // `Dockerfile` or `.dockerignore` link makes this stage's writeFile/copyFile
+    // create or TRUNCATE the host file it names — existsSync cannot guard that, it
+    // dereferences too. With the flag git writes each link as a regular file holding
+    // its target text, so no later read or write has anything to follow, which fixes
+    // every consumer at once instead of per call site. Trade-off: a repo that ships
+    // a legitimate symlink gets a regular file in the build context — acceptable for
+    // an image build, and the same trade code-analysis/domain/scan-files.ts:36
+    // already makes by skipping symlinked entries during a scan.
     await promisify(execFile)(
       "git",
-      ["clone", "--depth", "1", "--branch", branch, cloneUrl, "repo"],
+      ["-c", "core.symlinks=false", "clone", "--depth", "1", "--branch", branch, cloneUrl, "repo"],
       { cwd: workDir, timeout: 120_000 },
     );
   } catch (err) {

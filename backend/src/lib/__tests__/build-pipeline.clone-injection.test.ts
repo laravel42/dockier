@@ -68,6 +68,10 @@ describe("cloneRepo — the branch name never reaches a shell", () => {
     const [file, args] = execFileMock.mock.calls[0] as [string, string[]];
     expect(file).toBe("git");
     expect(args).toEqual([
+      // core.symlinks=false keeps a tenant-committed symlink out of the clone; see
+      // build-pipeline.clone-symlinks.test.ts. It must precede the subcommand.
+      "-c",
+      "core.symlinks=false",
       "clone",
       "--depth",
       "1",
