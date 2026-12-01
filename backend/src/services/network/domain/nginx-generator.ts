@@ -69,12 +69,18 @@ function generateSecurityLocations(
   rules: SecurityRuleResponse[],
   appName: string,
   containerPort: number,
-): { locationBlocks: string[]; htpasswdFiles: Array<{ ruleId: string; path: string; content: string }> } {
+): {
+  locationBlocks: string[];
+  htpasswdFiles: Array<{ ruleId: string; path: string; content: string }>;
+  /** Whole-site protection, returned as data so the caller never has to parse text. */
+  rootAuth: { realm: string; file: string } | null;
+} {
   const locationBlocks: string[] = [];
   const htpasswdFiles: Array<{ ruleId: string; path: string; content: string }> = [];
+  let rootAuth: { realm: string; file: string } | null = null;
 
   const rulesWithCreds = rules.filter((r) => r.credentials.length > 0);
-  if (rulesWithCreds.length === 0) return { locationBlocks, htpasswdFiles };
+  if (rulesWithCreds.length === 0) return { locationBlocks, htpasswdFiles, rootAuth };
 
   locationBlocks.push("    # ── Security Rules (HTTP Basic Auth) ──");
 
@@ -94,11 +100,16 @@ function generateSecurityLocations(
     const isRoot = locationPath === "/";
 
     if (isRoot) {
-      // For root protection, we add auth_basic to the main location
-      locationBlocks.push(`    # Rule: ${rule.name}`);
-      locationBlocks.push(`    auth_basic "${rule.name}";`);
-      locationBlocks.push(`    auth_basic_user_file ${htpasswdPath};`);
-      locationBlocks.push("");
+      // Whole-site protection is returned as data, never pushed as text. The old
+      // version emitted these directives into locationBlocks and the caller then
+      // recovered them with substring tests on the rendered lines
+      // (`line.includes("location ")`), so a rule NAME containing "location "
+      // was misclassified as a path block: the root block lost its `auth_basic`
+      // and kept only `auth_basic_user_file`, which makes nginx apply no challenge
+      // at all while the rule list and the activity log still report Basic Auth as
+      // active. First root rule wins — two of them used to emit a duplicate
+      // `auth_basic` in one block, which nginx rejects as a config error.
+      rootAuth ??= { realm: rule.name, file: htpasswdPath };
     } else {
       // For path-specific protection, add a separate location block
       locationBlocks.push(`    # Rule: ${rule.name}`);
@@ -118,7 +129,7 @@ function generateSecurityLocations(
     }
   }
 
-  return { locationBlocks, htpasswdFiles };
+  return { locationBlocks, htpasswdFiles, rootAuth };
 }
 
 // ─── Main Generator ────────────────────────────────────────────────
@@ -132,12 +143,8 @@ function generateSecurityLocations(
 export function generateNginxConfig(input: NginxGeneratorInput): NginxGeneratorOutput {
   const { appName, containerPort = 8080, securityRules, redirectRules } = input;
 
-  const { locationBlocks, htpasswdFiles } = generateSecurityLocations(securityRules, appName, containerPort);
+  const { locationBlocks, htpasswdFiles, rootAuth } = generateSecurityLocations(securityRules, appName, containerPort);
   const redirectLines = generateRedirectDirectives(redirectRules);
-
-  // Determine if root location needs auth_basic
-  const rootAuthLines = locationBlocks.filter((l) => l.includes("auth_basic"));
-  const hasRootAuth = rootAuthLines.some((l) => !l.includes("location "));
 
   // Build the server block
   const lines: string[] = [
@@ -163,16 +170,13 @@ export function generateNginxConfig(input: NginxGeneratorInput): NginxGeneratorO
     lines.push(...pathBlocks);
   }
 
-  // Main location block
+  // Main location block. Both directives come from the rootAuth object, so no rule
+  // name can change how they are classified; emitting one without the other is what
+  // left a whole-site rule unenforced.
   lines.push("    location / {");
-  if (hasRootAuth) {
-    // Add auth to main location
-    const authLines = locationBlocks.filter(
-      (l) => (l.includes("auth_basic") || l.includes("auth_basic_user_file")) && !l.includes("location "),
-    );
-    for (const al of authLines) {
-      lines.push(`    ${al.trim()}`);
-    }
+  if (rootAuth) {
+    lines.push(`        auth_basic "${rootAuth.realm}";`);
+    lines.push(`        auth_basic_user_file ${rootAuth.file};`);
   }
   lines.push(`        proxy_pass http://127.0.0.1:${containerPort};`);
   lines.push("        proxy_set_header Host $host;");
