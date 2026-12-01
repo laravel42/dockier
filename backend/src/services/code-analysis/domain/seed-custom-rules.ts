@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { supabaseAdmin } from "../../../shared/supabase/client.js";
 import { throwOnError } from "../../../shared/supabase/query.js";
-import { nowIso } from "../../../shared/utils/time.js";
 import { CodeAnalysisError } from "./scans.js";
 
 /** Stable UUID per rule_id — satisfies API schema (z.uuid()). */
@@ -126,7 +125,12 @@ export const DEFAULT_SYSTEM_CUSTOM_RULES: SystemCustomRuleSeed[] = [
     ruleId: "custom.cmd.backtick",
     severity: "warning",
     message: "Backtick operator can execute shell commands",
-    pattern: "[^`]*\\$[^`]+`",
+    // Anchored three ways, each for a false positive this rule actually produced:
+    // on the opening backtick (unanchored, `[^`]` crosses newlines and the match
+    // started at byte 0, so every PHP file was flagged on its `<?php` line); on
+    // expression position (a backticked MySQL identifier inside a query string);
+    // and behind a comment opener, since prose quotes shell commands in backticks.
+    pattern: "(?<!(?://|#|\\*)[^\\n]*)(?:^|[=(,;[]|\\b(?:return|echo|print)\\s)\\s*`[^`\\n]*`",
     extensions: [".php"],
   },
   // Deserialization
@@ -301,7 +305,6 @@ async function removeObsoleteSystemRules(): Promise<void> {
 export async function seedCustomRules(): Promise<void> {
   await removeObsoleteSystemRules();
 
-  const now = nowIso();
   const rows = DEFAULT_SYSTEM_CUSTOM_RULES.map((rule) => ({
     id: systemRuleUuid(rule.ruleId),
     organization_id: "",
@@ -313,12 +316,14 @@ export async function seedCustomRules(): Promise<void> {
     enabled: true,
     type: "custom",
     yaml_content: "",
-    created_at: now,
   }));
 
-  const { error } = await supabaseAdmin
-    .from("custom_rules")
-    .upsert(rows, { onConflict: "id", ignoreDuplicates: true });
+  // Not ignoreDuplicates: a corrected pattern, message or severity must also reach
+  // rows seeded by an earlier boot, otherwise the fix never leaves the source file.
+  // Safe because nothing else writes a system row — a tenant's on/off goes to
+  // rule_overrides (see updateCustomRule). created_at is omitted so the update
+  // leaves it alone and the insert takes the column default.
+  const { error } = await supabaseAdmin.from("custom_rules").upsert(rows, { onConflict: "id" });
 
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to seed system custom rules" });
 }
