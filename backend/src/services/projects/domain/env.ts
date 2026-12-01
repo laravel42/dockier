@@ -3,6 +3,7 @@ import { encrypt, decrypt } from "../../../shared/auth/crypto.js";
 import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
 import { throwOnError, throwOnMutationError } from "../../../shared/supabase/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
+import { parseEnvContent } from "../../../shared/env/parse-env.js";
 
 export const EnvError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal">("EnvError");
 export type EnvError = InstanceType<typeof EnvError>;
@@ -49,17 +50,17 @@ export async function getMaskedEnv(params: {
     authTag: data.auth_tag,
   });
 
-  const masked = decrypted
-    .split("\n")
-    .map((line) => {
-      const trimmed = line.trim();
-      // Preserve comments and empty lines
-      if (!trimmed || trimmed.startsWith("#")) return line;
-      const eqIdx = line.indexOf("=");
-      if (eqIdx === -1) return line;
-      const key = line.slice(0, eqIdx);
-      return `${key}=••••••••`;
-    })
+  // Derive the masked view from the canonical parser instead of from physical
+  // lines. parse-env treats a quoted value as spanning lines, so the old per-line
+  // mask bulleted the first line of a private key or service-account JSON and then
+  // returned every continuation line verbatim — the exact bytes /env/reveal gates
+  // behind project:manage. Emitting only the names the parser found removes the
+  // pass-through default: whatever is not a key is simply not emitted.
+  // Cost: comments and blank lines no longer appear in the masked view. The names
+  // are what this endpoint owes a project:view caller, and the UI renders this
+  // content blurred and read-only — editing and saving require a reveal first.
+  const masked = parseEnvContent(decrypted)
+    .map(({ name }) => `${name}=••••••••`)
     .join("\n");
 
   return { content: masked, exists: true };

@@ -105,7 +105,30 @@ require_once ABSPATH . 'wp-settings.php';
 `;
 
 /**
- * Get masked wp-config content (sensitive values replaced with bullets).
+ * Keys whose value is safe to show to a project:view caller.
+ *
+ * An allowlist of NON-secrets, deliberately the inverse of the old sensitive-key
+ * list: a name missing from this set is withheld, so adding a credential to a
+ * wp-config does not silently publish it to every viewer. Keep it to settings a
+ * reader needs in order to make sense of the file.
+ */
+const NON_SECRET_WP_KEYS = new Set([
+  "DB_CHARSET",
+  "DB_COLLATE",
+  "WP_DEBUG",
+  "WP_DEBUG_LOG",
+  "WP_DEBUG_DISPLAY",
+  "WP_MEMORY_LIMIT",
+  "WP_MAX_MEMORY_LIMIT",
+  "DISALLOW_FILE_EDIT",
+  "FS_METHOD",
+  "WP_POST_REVISIONS",
+  "ABSPATH",
+]);
+
+/**
+ * Get masked wp-config content: every value is withheld unless its key is a known
+ * non-secret, and any line the recogniser cannot classify is redacted.
  */
 export async function getMaskedWpConfig(params: {
   tenantId: string;
@@ -129,29 +152,40 @@ export async function getMaskedWpConfig(params: {
     authTag: data.auth_tag,
   });
 
-  // Mask sensitive values in define() calls
+  // Mask by default. The old version allowlisted 13 key names and only matched a
+  // define that fits one line with a quoted literal, so everything else fell
+  // through `return line` — an SMTP password, object-storage keys, a licence key,
+  // an expression-valued define, or a listed define wrapped across two lines were
+  // all returned in plaintext to a project:view caller, which is exactly what
+  // /wp-config/reveal exists to gate behind project:manage. This file's purpose is
+  // to hold secrets, so the safe default is to withhold a value unless it is known
+  // to be non-secret, and to redact any line the recogniser cannot classify.
   const masked = decrypted
     .split("\n")
     .map((line) => {
       const trimmed = line.trim();
-      // Preserve comments, empty lines, and non-define lines
+
+      // Comments and blank lines carry no value.
       if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("#") || trimmed.startsWith("/*") || trimmed.startsWith("*")) return line;
 
-      // Mask define('KEY', 'value') patterns for sensitive keys
-      const defineMatch = trimmed.match(/^define\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]*)['"]\s*\)/);
+      // Structural PHP the viewer needs to recognise the file, none of it a value.
+      if (/^(<\?php|\?>|\}|\{|require|include|if\s*\(|endif|else)/.test(trimmed)) return line;
+
+      // A fully-recognised single-line define: keep the key, keep the value only
+      // when the key is a known non-secret setting.
+      const defineMatch = trimmed.match(/^define\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]*)['"]\s*\)\s*;?$/);
       if (defineMatch) {
-        const key = defineMatch[1];
-        const sensitiveKeys = [
-          "DB_PASSWORD", "DB_USER", "DB_NAME", "DB_HOST",
-          "AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY",
-          "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT",
-          "WP_CACHE_KEY_SALT",
-        ];
-        if (sensitiveKeys.includes(key)) {
-          return line.replace(/['"]([^'"]*)['"]\s*\)/, "'••••••••' )");
-        }
+        if (NON_SECRET_WP_KEYS.has(defineMatch[1])) return line;
+        return line.replace(/['"]([^'"]*)['"]\s*\)/, "'••••••••' )");
       }
-      return line;
+
+      // $table_prefix is a documented non-secret and the viewer often needs it.
+      if (/^\$table_prefix\s*=/.test(trimmed)) return line;
+
+      // Anything else — a wrapped define, an expression value, a $variable
+      // assignment — is withheld rather than echoed. The shape stays visible,
+      // the bytes do not.
+      return `${line.slice(0, line.length - line.trimStart().length)}// [redacted]`;
     })
     .join("\n");
 
