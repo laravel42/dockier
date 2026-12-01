@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { notificationsApi } from "../services/api";
 import type { Notification } from "../types";
@@ -13,14 +12,14 @@ import {
   DrawerBody,
 } from "./ui/Drawer";
 import Button from "./ui/Button";
-import Pagination from "./ui/Pagination";
 import NotificationListSkeleton from "./NotificationListSkeleton";
 import PageError from "./ui/PageError";
 import { useAsyncData } from "../hooks/useAsyncData";
 import { useToast } from "../context/useToast";
 import { getErrorMessage } from "../utils/errors";
 
-const PAGE_SIZE = 20;
+// The backend keeps only the newest 30 per tenant, so one fetch is the whole list.
+const PAGE_SIZE = 30;
 
 interface NotificationDrawerProps {
   open: boolean;
@@ -100,19 +99,12 @@ function NotificationDrawerItem({
 
 export default function NotificationDrawer({ open, onOpenChange }: NotificationDrawerProps) {
   const toast = useToast();
-  const [offset, setOffset] = useState(0);
   const { data, error, reload } = useAsyncData(
-    () => notificationsApi.list({ limit: PAGE_SIZE, offset }),
-    [offset],
+    () => notificationsApi.list({ limit: PAGE_SIZE }),
+    [],
     { enabled: open },
   );
   const notifications: Notification[] = data?.notifications ?? [];
-  const pagination = data?.pagination ?? { total: 0, limit: PAGE_SIZE, offset };
-
-  // Reopen on the first page, as the drawer always did.
-  useEffect(() => {
-    if (!open) setOffset(0);
-  }, [open]);
 
   const markRead = async (id: string) => {
     try {
@@ -132,10 +124,6 @@ export default function NotificationDrawer({ open, onOpenChange }: NotificationD
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to mark all notifications as read"));
     }
-  };
-
-  const goToPage = (page: number) => {
-    setOffset((page - 1) * PAGE_SIZE);
   };
 
   const hasUnread = notifications.some((n) => !n.read);
@@ -171,26 +159,16 @@ export default function NotificationDrawer({ open, onOpenChange }: NotificationD
               No notifications
             </div>
           ) : (
-            <>
-              <div>
-                {notifications.map((n) => (
-                  <NotificationDrawerItem
-                    key={n.id}
-                    notification={n}
-                    onMarkRead={markRead}
-                    onNavigate={() => onOpenChange(false)}
-                  />
-                ))}
-              </div>
-              <div className="px-5 py-3">
-                <Pagination
-                  total={pagination.total}
-                  limit={pagination.limit}
-                  offset={pagination.offset}
-                  onPageChange={goToPage}
+            <div>
+              {notifications.map((n) => (
+                <NotificationDrawerItem
+                  key={n.id}
+                  notification={n}
+                  onMarkRead={markRead}
+                  onNavigate={() => onOpenChange(false)}
                 />
-              </div>
-            </>
+              ))}
+            </div>
           )}
         </DrawerBody>
       </DrawerContent>

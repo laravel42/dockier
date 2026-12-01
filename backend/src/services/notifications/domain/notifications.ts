@@ -17,6 +17,28 @@ export type ChannelType = "email" | "slack" | "webhook" | "in_app";
 
 const IN_APP_CHANNEL_TYPE: ChannelType = "in_app";
 
+/** The drawer shows this many and no more, so older rows are dropped instead of paginated. */
+const MAX_IN_APP_NOTIFICATIONS = 30;
+
+/**
+ * Best-effort: a failed trim leaves extra rows but must never fail the notification
+ * that was just stored. One page of ids is enough — this runs on every insert.
+ */
+async function trimInAppNotifications(tenantId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("notifications")
+    .select("id")
+    .eq("organization_id", tenantId)
+    .order("created_at", { ascending: false })
+    .range(MAX_IN_APP_NOTIFICATIONS, MAX_IN_APP_NOTIFICATIONS + 999);
+  if (error || !data || data.length === 0) return;
+  await supabaseAdmin
+    .from("notifications")
+    .delete()
+    .eq("organization_id", tenantId)
+    .in("id", data.map((row) => row.id));
+}
+
 
 async function insertInAppNotification(params: {
   tenantId: string;
@@ -40,6 +62,12 @@ async function insertInAppNotification(params: {
     metadata: metadata ?? null,
   });
   throwOnError(error, NotificationsError, { internalMsg: "Failed to store notification" });
+
+  try {
+    await trimInAppNotifications(tenantId);
+  } catch {
+    // see trimInAppNotifications
+  }
 }
 
 export async function ensureDefaultInAppChannel(tenantId: string) {
