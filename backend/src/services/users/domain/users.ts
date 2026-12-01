@@ -268,7 +268,22 @@ export async function removeUser(params: RemoveUserParams) {
     .eq("user_id", userId)
     .maybeSingle() as { data: { is_owner: boolean; role_id: string | null; roles: { system_key: string | null } | null } | null; error: PostgrestError | null };
   throwOnError(membershipErr, UsersError, { internalMsg: "Failed to check membership" });
-  if (!targetMembership) throw new UsersError("User is not a member of this organization", "not_found");
+  if (!targetMembership) {
+    // list_tenant_users also lists users with no membership whose users.organization_id is
+    // this tenant (created here without a role); removal must work from the same list.
+    // No membership means no role and no ownership, so there is nothing else to check.
+    const { data: roleless, error: rolelessErr } = await supabaseAdmin
+      .from("users")
+      .select("id")
+      .eq("id", userId)
+      .eq("organization_id", tenantId)
+      .maybeSingle();
+    throwOnError(rolelessErr, UsersError, { internalMsg: "Failed to look up user" });
+    if (!roleless) throw new UsersError("User is not a member of this organization", "not_found");
+    invalidatePermissionCache(userId, tenantId);
+    await cleanUpAfterMembershipRemoval(userId, tenantId);
+    return;
+  }
   if (targetMembership.is_owner) {
     throw new UsersError("Cannot remove the organization owner", "forbidden");
   }

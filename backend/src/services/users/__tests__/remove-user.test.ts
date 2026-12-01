@@ -69,4 +69,24 @@ describe("removeUser", () => {
     await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
     expect(deleteUser).toHaveBeenCalledWith(TARGET);
   });
+  it("removes a listed user who has no membership row at all", async () => {
+    let membershipCall = 0;
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "organization_memberships") {
+        membershipCall += 1;
+        // 1: target lookup (none), 2: remaining memberships
+        return chain({ data: membershipCall === 1 ? null : [], error: null });
+      }
+      // users: the role-less lookup finds the row in this tenant
+      return chain({ data: { id: TARGET }, error: null });
+    });
+    await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
+    expect(deleteUser).toHaveBeenCalledWith(TARGET);
+  });
+  it("still 404s for a user of another organization", async () => {
+    mockFrom.mockImplementation(() => chain({ data: null, error: null }));
+    await expect(
+      removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor }),
+    ).rejects.toThrow("not a member");
+  });
 });
