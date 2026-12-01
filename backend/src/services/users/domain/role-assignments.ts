@@ -8,7 +8,7 @@
 
 import { supabaseAdmin } from "../../../shared/supabase/client.js";
 import { throwOnError, type PostgrestError } from "../../../shared/supabase/query.js";
-import { canManageRole, loadRolePermissions, type ResolvedAuth } from "../../../shared/permissions/authorization.js";
+import { canManageRole, invalidatePermissionCache, loadRolePermissions, type ResolvedAuth } from "../../../shared/permissions/authorization.js";
 import { UsersError } from "./users.js";
 
 /**
@@ -85,6 +85,14 @@ export async function updateUserRole(
   if (targetMembership.is_owner) {
     throw new UsersError("Cannot change the role of the organization owner", "forbidden");
   }
+  // Never let the actor's own authority be the thing it edits. canManageRole is
+  // evaluated against a cached decision, so a self-targeted change would be judged
+  // by the authority the actor is in the middle of replacing — which is how a
+  // demoted admin restored their own role. removeUser already refuses self-removal
+  // for the same reason; an owner changing their own role is covered above.
+  if (userId === resolvedAuth.userId) {
+    throw new UsersError("Cannot change your own role", "forbidden");
+  }
 
   // Prevent changing role of users at or above actor's level
   const targetCurrentSystemKey = targetMembership?.roles?.system_key ?? null;
@@ -102,4 +110,8 @@ export async function updateUserRole(
     .eq("organization_id", tenantId)
     .eq("user_id", userId);
   if (updateError) throw new UsersError("Failed to update role assignment", "internal");
+  // A downgrade must take effect on the target's next request, not after the 30 s
+  // TTL: the permissions this write removes include the ones needed to undo it.
+  // removeUser already does this; the role change did not.
+  invalidatePermissionCache(userId, tenantId);
 }

@@ -4,7 +4,7 @@ import { logger } from "../../../shared/logger.js";
 import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
 import { selectAllRows, throwOnError, unwrapList, unwrapQuery, type PostgrestError } from "../../../shared/supabase/query.js";
 import { ASSIGNABLE_PERMISSIONS, withBaselinePermissions, type PermissionKey } from "../../../shared/permissions/constants.js";
-import { canManageRole, loadRolePermissions, type ResolvedAuth } from "../../../shared/permissions/authorization.js";
+import { canManageRole, invalidateTenantPermissionCache, loadRolePermissions, type ResolvedAuth } from "../../../shared/permissions/authorization.js";
 import { SYSTEM_ROLE_KEYS } from "../../../shared/permissions/role-templates.js";
 import { rowToRole } from "./mappers.js";
 
@@ -248,6 +248,13 @@ export async function updateRole(params: UpdateRoleParams): Promise<RoleResponse
       _permission_ids: effectivePermissions,
     });
     throwOnError(rpcError, RolesError, { internalMsg: "Failed to update permissions" });
+    // Replacing a role's permissions revokes authority for every member holding it,
+    // and the decision cache is keyed per user, so there is no single key to drop.
+    // Without this, a stripped permission stayed usable for the rest of the 30 s TTL
+    // — long enough to undo the change that removed it.
+    // deleteRole needs no equivalent: it refuses while any membership still holds
+    // the role, so no cached holder can exist by the time the row goes.
+    invalidateTenantPermissionCache(tenantId);
     finalPermissions = effectivePermissions;
   } else {
     const { data: perms, error: permsError } = await supabaseAdmin

@@ -45,7 +45,11 @@ const { validateRoleAssignment, assignRoleToUser, updateUserRole } = await impor
 // ─── Test ResolvedAuth ─────────────────────────────────────────────
 
 const adminAuth = {
-  userId: TEST_USER_ID,
+  // Distinct from TEST_USER_ID, which is the TARGET in every case below. The two
+  // used to be the same value, so each "admin changes a member's role" case was
+  // really a self-targeted change — the one operation updateUserRole now refuses,
+  // because canManageRole would judge it against the authority being replaced.
+  userId: "admin-user-id",
   email: "admin@test.com",
   tenantId: TEST_TENANT_ID,
   roleId: TEST_ROLE_ID,

@@ -68,6 +68,25 @@ export class MemoryCache<V> implements CacheStore<V> {
   }
 
   /**
+   * Delete every entry whose key matches a predicate, returning how many went.
+   *
+   * Exists because a cached authorization decision is keyed per user while some
+   * writes revoke authority for a whole group (every member holding an edited
+   * role). Without this the only options were a per-key delete the caller cannot
+   * enumerate or clear(), which throws away unrelated tenants' entries.
+   */
+  deleteMatching(predicate: (key: string) => boolean): number {
+    let removed = 0;
+    for (const key of this.store.keys()) {
+      if (predicate(key)) {
+        this.store.delete(key);
+        removed++;
+      }
+    }
+    return removed;
+  }
+
+  /**
    * Clear all entries.
    */
   clear(): void {

@@ -54,13 +54,51 @@ const CACHE_TTL_MS = 30_000;
  */
 const inflight = new Map<string, Promise<ResolvedAuth | null>>();
 
+/**
+ * Per-tenant generation counter, bumped by every invalidation.
+ *
+ * Deleting a cache key is not enough on its own: a resolution that started before
+ * the revoking write is still in flight and would cache its pre-write answer for a
+ * further 30 s. The resolver captures the generation before it reads the database
+ * and refuses to cache a result whose generation has moved on.
+ */
+const cacheGeneration = new Map<string, number>();
+
+function generationOf(tenantId: string): number {
+  return cacheGeneration.get(tenantId) ?? 0;
+}
+
+function bumpGeneration(tenantId: string): void {
+  cacheGeneration.set(tenantId, generationOf(tenantId) + 1);
+}
+
 export function invalidatePermissionCache(userId: string, tenantId: string): void {
   permissionCache.delete(`${userId}:${tenantId}`);
+  bumpGeneration(tenantId);
+}
+
+/**
+ * Drop every cached decision for one organization.
+ *
+ * Needed for writes that reduce authority without naming a user: editing a role's
+ * permissions or deleting a role revokes authority for every member holding it,
+ * and the cache is keyed per user, so there is no single key to delete. Until this
+ * existed, a stripped permission stayed usable for the rest of the 30 s TTL — long
+ * enough for the holder to undo the change that removed it.
+ *
+ * Scoped to the tenant on purpose: clear() would also evict unrelated
+ * organizations and turn a role edit into a platform-wide cache stampede.
+ */
+export function invalidateTenantPermissionCache(tenantId: string): void {
+  const suffix = `:${tenantId}`;
+  permissionCache.deleteMatching((key) => key.endsWith(suffix));
+  bumpGeneration(tenantId);
 }
 
 export function clearPermissionCache(): void {
   permissionCache.clear();
   inflight.clear();
+  cacheGeneration.clear();
 }
 
 export function destroyPermissionCache(): void {
@@ -95,7 +133,10 @@ async function resolvePermissions(userId: string, tenantId: string, email: strin
     return existing;
   }
 
-  // 3. Start new resolution with a timeout that is properly cleaned up
+  // 3. Start new resolution with a timeout that is properly cleaned up.
+  // Capture the tenant's cache generation first: if an authority-reducing write
+  // lands while this read is in flight, the result below must not be cached.
+  const startedAtGeneration = generationOf(tenantId);
   const RESOLVE_TIMEOUT_MS = 5_000;
 
   const promise = (async (): Promise<ResolvedAuth | null> => {
@@ -119,7 +160,7 @@ async function resolvePermissions(userId: string, tenantId: string, email: strin
 
   try {
     const result = await promise;
-    if (result) {
+    if (result && generationOf(tenantId) === startedAtGeneration) {
       permissionCache.set(cacheKey, result, CACHE_TTL_MS);
     }
     return result;
