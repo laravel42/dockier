@@ -24,6 +24,19 @@ const mockMe = {
   memberships: [],
 };
 
+/** Shape of GET /users/:id, which AuthContext loads for the signed-in user. */
+const mockUser = {
+  id: E2E_USER_ID,
+  email: "e2e@dockier.test",
+  name: "E2E User",
+  country: "MX",
+  language: "en",
+  timezone: "America/Mexico_City",
+  roleId: "e2e-role",
+  roleName: "Owner",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
 const mockProject = {
   id: "proj-e2e-1",
   name: "Smoke Test Project",
@@ -39,6 +52,15 @@ function json(route: Route, body: unknown, status = 200): Promise<void> {
     contentType: "application/json",
     body: JSON.stringify(body),
   });
+}
+
+/**
+ * Every list endpoint answers `{ <items>, pagination }`, and the Dashboard reads
+ * `pagination.total` for its KPI tiles — omitting it threw "Cannot read
+ * properties of undefined (reading 'total')" and rendered the error state.
+ */
+function pagination(total: number) {
+  return { total, limit: 20, offset: 0 };
 }
 
 function isApiRequest(route: Route): boolean {
@@ -57,22 +79,52 @@ export async function mockAuthenticatedApi(
 ): Promise<void> {
   const projects = options.projects ?? [mockProject];
 
+  // Registered FIRST on purpose: Playwright checks handlers in reverse order, so
+  // the broadest one has to go in before the specific ones that must beat it —
+  // and before a test's own routes, which are added after this call.
+  //
+  // It has to be this broad. The previous `**/api/**` fallback matched nothing
+  // the app actually calls, so an endpoint nobody mocked went to the real API
+  // origin: locally that is a live backend on :4000 (which answered 401 and sent
+  // the app to /login, failing two smoke tests), and on CI it is the dev server
+  // answering index.html. `isApiRequest` keeps documents, scripts and styles out
+  // of this, so only fetch/XHR is served the empty object.
+  await page.route("**/*", (route) => {
+    if (!isApiRequest(route)) return route.continue();
+    return json(route, {});
+  });
+
   await page.route("**/auth/me", (route) => {
     if (!isApiRequest(route)) return route.continue();
     return json(route, mockMe);
   });
 
-  await page.route("**/projects", (route) => {
+  // A regex, not a glob: the list is paginated, so the real URL carries a query
+  // string (`/projects?limit=…`) that `**/projects` does not match. Anchored so
+  // it cannot swallow `/projects/<id>/…` sub-resources.
+  await page.route(/\/projects(\?|$)/, (route) => {
     if (!isApiRequest(route)) return route.continue();
     if (route.request().method() === "GET") {
-      return json(route, { projects });
+      return json(route, { projects, pagination: pagination(projects.length) });
     }
+    return route.fallback();
+  });
+
+  // The app loads the signed-in user's profile (AuthContext) and the open-finding
+  // count (Dashboard) on every authenticated page.
+  await page.route("**/code-analysis/findings/open-total", (route) => {
+    if (!isApiRequest(route)) return route.continue();
+    return json(route, { total: 0 });
+  });
+  await page.route(`**/users/${E2E_USER_ID}`, (route) => {
+    if (!isApiRequest(route)) return route.continue();
+    if (route.request().method() === "GET") return json(route, mockUser);
     return route.fallback();
   });
 
   await page.route("**/deploy/deployments**", (route) => {
     if (!isApiRequest(route)) return route.continue();
-    return json(route, { deployments: [] });
+    return json(route, { deployments: [], pagination: pagination(0) });
   });
   await page.route("**/deploy/providers", (route) => {
     if (!isApiRequest(route)) return route.continue();
@@ -80,7 +132,7 @@ export async function mockAuthenticatedApi(
   });
   await page.route("**/code-analysis/scans**", (route) => {
     if (!isApiRequest(route)) return route.continue();
-    return json(route, { scans: [] });
+    return json(route, { scans: [], pagination: pagination(0) });
   });
   await page.route("**/git/repo-badges**", (route) => {
     if (!isApiRequest(route)) return route.continue();
@@ -98,13 +150,6 @@ export async function mockAuthenticatedApi(
     return route.fallback();
   });
 
-  // Anything else the detail page reaches for resolves empty rather than hanging.
-  // A pending request would leave panels in a loading state and make layout
-  // assertions measure a skeleton instead of the real thing.
-  await page.route("**/api/**", (route) => {
-    if (!isApiRequest(route)) return route.continue();
-    return json(route, {});
-  });
 }
 
 export async function seedAuthStorage(page: Page): Promise<void> {
