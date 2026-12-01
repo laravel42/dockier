@@ -8,7 +8,6 @@ import SettingsModalFooter from "@/components/SettingsModalFooter";
 import ConfirmModal from "@/components/ConfirmModal";
 import ProviderBadge from "@/components/ProviderBadge";
 import { getProviderStyle } from "@/data/providers";
-import { Combobox } from "@/components/ui/Combobox";
 import { labelCls, settingsBadgeCls, settingsCardCls, settingsCardGridCls, settingsCardInteractiveCls } from "@/utils/styles";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
@@ -17,14 +16,18 @@ import { usePermissions } from "@/context/PermissionsContext";
 import PageError, { EmptyMessage } from "@/components/ui/PageError";
 import { useAsyncData } from "@/hooks/useAsyncData";
 import { useConfirmableAction } from "@/hooks/useConfirmableAction";
-import { EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
+import { ChevronLeftIcon, EyeIcon, EyeOffIcon, PlusIcon } from "lucide-react";
 import { clickableProps } from "@/utils/a11y";
+import AwsIamPolicyHint from "../components/AwsIamPolicyHint";
 import MetadataBar from "../components/MetadataBar";
 import SettingsHeroHeader from "../components/SettingsHeroHeader";
 import { SettingsCardGridSkeleton } from "../components/SettingsSkeletons";
 
 /** Provider types the app supports. Only AWS and GCP for now. */
 type ProviderKind = "aws" | "gcp";
+
+/** Order of the provider cards on the first step of the add flow. */
+const PROVIDER_KINDS: ProviderKind[] = ["aws", "gcp"];
 
 /**
  * Form state holds every possible credential field; only the fields relevant to
@@ -54,6 +57,8 @@ export default function ProvidersTab() {
   const [editForm, setEditForm] = useState<CredentialForm>(EMPTY_FORM);
   const [editEnabled, setEditEnabled] = useState(true);
   const [addProviderKind, setAddProviderKind] = useState<ProviderKind>("aws");
+  /** Add flow: pick the provider, then fill in its credentials. */
+  const [addStep, setAddStep] = useState<"provider" | "credentials">("provider");
   const [form, setForm] = useState<CredentialForm>(EMPTY_FORM);
   const [showSecret, setShowSecret] = useState(false);
 
@@ -79,6 +84,7 @@ export default function ProvidersTab() {
   const resetAddForm = () => {
     setForm(EMPTY_FORM);
     setAddProviderKind("aws");
+    setAddStep("provider");
     setShowSecret(false);
   };
 
@@ -146,59 +152,96 @@ export default function ProvidersTab() {
         )}
       </div>
 
-      <Modal open={showForm} onClose={() => { setShowForm(false); resetAddForm(); }} title="Add Provider">
+      <Modal
+        open={showForm}
+        onClose={() => { setShowForm(false); resetAddForm(); }}
+        title="Add Provider"
+      >
         <form onSubmit={handleAdd} className="space-y-4">
-          <div>
-            <label htmlFor="provider-type" className={`${labelCls} mb-1.5`}>Provider</label>
-            <Combobox
-              id="provider-type"
-              value={addProviderKind}
-              onValueChange={(provider) => setAddProviderKind(provider as ProviderKind)}
-              options={[
-                { value: "aws", label: "AWS" },
-                { value: "gcp", label: "Google Cloud" },
-              ]}
-              placeholder="Select provider"
-            />
-          </div>
-          <div>
-            <label htmlFor="provider-label" className={`${labelCls} mb-1.5`}>Label</label>
-            <Input id="provider-label" type="text" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required />
-          </div>
-
-          {addProviderKind === "aws" ? (
+          {addStep === "provider" ? (
             <>
-              <div>
-                <label htmlFor="provider-access-key-id" className={`${labelCls} mb-1.5`}>Access Key ID</label>
-                <Input id="provider-access-key-id" type="text" autoComplete="off" placeholder="AKIA…"
-                  value={form.accessKeyId} onChange={(e) => setForm({ ...form, accessKeyId: e.target.value })} required />
-              </div>
-              <div>
-                <label htmlFor="provider-secret-access-key" className={`${labelCls} mb-1.5`}>Secret Access Key</label>
-                <div className="relative">
-                  <Input id="provider-secret-access-key" type={showSecret ? "text" : "password"} autoComplete="off" className="pr-10"
-                    value={form.secretAccessKey} onChange={(e) => setForm({ ...form, secretAccessKey: e.target.value })} required />
-                  <button type="button" onClick={() => setShowSecret(!showSecret)}
-                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-text-muted hover:text-text-secondary transition-colors"
-                    aria-label={showSecret ? "Hide secret access key" : "Show secret access key"}>
-                    {showSecret ? <EyeOffIcon className="size-4.5" /> : <EyeIcon className="size-4.5" />}
-                  </button>
+              <fieldset>
+                <legend className={`${labelCls} mb-1.5`}>Provider</legend>
+                <div className="grid grid-cols-2 gap-3">
+                  {PROVIDER_KINDS.map((kind) => {
+                    const style = getProviderStyle(kind);
+                    const selected = addProviderKind === kind;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setAddProviderKind(kind)}
+                        className={`${settingsCardInteractiveCls} text-left ${selected ? "border-primary-500" : ""}`}
+                      >
+                        <ProviderBadge provider={kind} showName={false} iconSize="size-7" />
+                        <p className="mt-2 text-sm font-medium text-text">{style.name}</p>
+                        <p className="text-xs text-text-muted">{style.description}</p>
+                      </button>
+                    );
+                  })}
                 </div>
+              </fieldset>
+
+              {/* The policy belongs on this step: the user has to attach it in IAM
+                  before the access key they would type on the next one exists. */}
+              {addProviderKind === "aws" && <AwsIamPolicyHint />}
+
+              <div className="flex justify-end">
+                <Button type="button" onClick={() => setAddStep("credentials")}>Continue</Button>
               </div>
             </>
           ) : (
-            <div>
-              <label htmlFor="provider-sa-key" className={`${labelCls} mb-1.5`}>Service Account Key (JSON)</label>
-              <Textarea id="provider-sa-key" rows={6} autoComplete="off" className="font-mono text-xs"
-                placeholder={'{\n  "type": "service_account",\n  "project_id": "…",\n  "private_key": "…"\n}'}
-                value={form.serviceAccountKey} onChange={(e) => setForm({ ...form, serviceAccountKey: e.target.value })} required />
-              <p className="text-xs text-text-muted mt-1.5">Paste the full service-account JSON key from the Google Cloud console.</p>
-            </div>
-          )}
+            <>
+              <SettingsHeroHeader
+                icon={<ProviderBadge provider={addProviderKind} showName={false} iconSize="w-10 h-10" />}
+                title={getProviderStyle(addProviderKind).name}
+                description={getProviderStyle(addProviderKind).description}
+              />
+              <div>
+                <label htmlFor="provider-label" className={`${labelCls} mb-1.5`}>Label</label>
+                <Input id="provider-label" type="text" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required />
+              </div>
 
-          <div className="flex justify-end">
-            <Button type="submit">Add Provider</Button>
-          </div>
+              {addProviderKind === "aws" ? (
+                <>
+                  <div>
+                    <label htmlFor="provider-access-key-id" className={`${labelCls} mb-1.5`}>Access Key ID</label>
+                    <Input id="provider-access-key-id" type="text" autoComplete="off" placeholder="AKIA…"
+                      value={form.accessKeyId} onChange={(e) => setForm({ ...form, accessKeyId: e.target.value })} required />
+                  </div>
+                  <div>
+                    <label htmlFor="provider-secret-access-key" className={`${labelCls} mb-1.5`}>Secret Access Key</label>
+                    <div className="relative">
+                      <Input id="provider-secret-access-key" type={showSecret ? "text" : "password"} autoComplete="off" className="pr-10"
+                        value={form.secretAccessKey} onChange={(e) => setForm({ ...form, secretAccessKey: e.target.value })} required />
+                      <button type="button" onClick={() => setShowSecret(!showSecret)}
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-text-muted hover:text-text-secondary transition-colors"
+                        aria-label={showSecret ? "Hide secret access key" : "Show secret access key"}>
+                        {showSecret ? <EyeOffIcon className="size-4.5" /> : <EyeIcon className="size-4.5" />}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <label htmlFor="provider-sa-key" className={`${labelCls} mb-1.5`}>Service Account Key (JSON)</label>
+                  <Textarea id="provider-sa-key" rows={6} autoComplete="off" className="font-mono text-xs"
+                    placeholder={'{\n  "type": "service_account",\n  "project_id": "…",\n  "private_key": "…"\n}'}
+                    value={form.serviceAccountKey} onChange={(e) => setForm({ ...form, serviceAccountKey: e.target.value })} required />
+                  <p className="text-xs text-text-muted mt-1.5">Paste the full service-account JSON key from the Google Cloud console.</p>
+                </div>
+              )}
+
+              <div className="flex justify-between">
+                <Button type="button" variant="ghost" iconLeft={<ChevronLeftIcon className="size-4" />}
+                  onClick={() => setAddStep("provider")}>
+                  Back
+                </Button>
+                <Button type="submit">Add Provider</Button>
+              </div>
+            </>
+          )}
         </form>
       </Modal>
 
@@ -255,6 +298,9 @@ export default function ProvidersTab() {
                       </div>
                       <p className="text-xs text-text-muted mt-1.5">To rotate credentials, enter the new access key id and secret. Leaving these blank keeps the existing ones.</p>
                     </div>
+                    {/* Also here, not only on the add form: a deploy that fails with
+                        AccessDenied sends the user to this modal to check the policy. */}
+                    <AwsIamPolicyHint />
                   </>
                 ) : (
                   <div>

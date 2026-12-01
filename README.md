@@ -156,6 +156,8 @@ Copy [`.env.example`](.env.example) → `.env` (gitignored). Required keys inclu
 
 Production secrets: `pnpm secrets:push` → Cloudflare Secrets Store; Railway loads them when `LOAD_SECRETS_FROM=cloudflare`. See `docs/operations/cloudflare.mdx` and `docs/operations/railway.mdx`.
 
+The AWS credentials a tenant adds as a server provider need a specific IAM policy — one for both Dokploy server provisioning and static site hosting. It is explained permission by permission in [`docs/operations/aws-static-hosting-iam.md`](docs/operations/aws-static-hosting-iam.md), and shown to the user in Settings → Providers.
+
 ---
 
 ## Database migrations

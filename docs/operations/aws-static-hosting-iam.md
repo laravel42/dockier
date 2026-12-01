@@ -9,6 +9,30 @@ Derived from `backend/src/services/deploy/domain/adapters/aws-s3.ts`, the
 `s3.yml` CloudFormation template, and `infra/aws-helpers.ts`. If any of those
 change, update this document.
 
+> **The same JSON is in the product UI**, in `frontend/src/data/awsIamPolicy.ts`,
+> rendered by `pages/Settings/components/AwsIamPolicyHint.tsx` in the AWS
+> credential form. Two copies by necessity: a tenant pastes the policy into IAM
+> before their access key is any use, and cannot read this repository. **Change
+> both together.** This file is the one that explains *why* each permission is
+> there; the UI copy is the policy and nothing else, with the bucket and object
+> statements merged into one. `frontend/src/__tests__/aws-iam-policy-sync.test.ts`
+> parses the JSON block below and fails if the two grant different actions, so
+> the statement grouping may differ but the permission set may not.
+
+Two scopes are covered, because one set of credentials serves both:
+
+- **Static deploys and their custom domains** — S3, CloudFormation, CloudFront, ACM.
+- **Provisioning the Dokploy server** — EC2 only. Everything else about a Dokploy
+  deploy (build, containers, databases, compose, domains, commands) goes through
+  the Dokploy API or SSH and touches no AWS API.
+
+Deliberately **not** covered: the legacy native container pipeline
+(`DEPLOY_PROVIDER=native` with `vps` / `managed`). It additionally needs ECR, ECS,
+CodeBuild, SNS, SSM, CloudWatch Logs, Elastic Load Balancing, Application Auto
+Scaling, IAM role creation, and S3 under the `image-builder-*` namespace rather
+than `dockier-*`. If a project deployed that way is still alive, its teardown
+needs those too.
+
 ## Resource namespace
 
 Every bucket Dockier creates is `dockier-<account-id>-…`:
@@ -62,6 +86,32 @@ teardown deleting the wrong thing.
 | Read certificate status + validation record | `describeCertificateWithRetry()` | `acm:DescribeCertificate` |
 | Adopt an existing certificate | the adoption scan in `domains/domain/static/aws.ts` | `acm:ListCertificates`, `acm:ListTagsForCertificate` |
 | Attach the alias + certificate to the CDN | `updateStackDomainParameters()` | `cloudformation:UpdateStack` plus the CloudFront distribution-update actions already granted above |
+| Reap a project's orphaned certificates | `reapOrphanedCertificates()` | `acm:ListCertificates`, `acm:ListTagsForCertificate`, `acm:DeleteCertificate` |
+
+## What provisioning a Dokploy server needs
+
+`provisionEc2Instance()` / `terminateEc2Instance()` in
+`deploy/domain/dokploy/provisioning/aws-ec2.ts`, reached from
+`stages/provision-server.ts` when a project asks for a new AWS server. One EC2
+instance, one security group, one imported key pair — no IAM role, no instance
+profile, no Elastic IP, no CloudFormation.
+
+| Step | Code | Permission |
+|---|---|---|
+| Register Dokploy's SSH key | `ImportKeyPair`, `DescribeKeyPairs` on a duplicate | `ec2:ImportKeyPair`, `ec2:DescribeKeyPairs` |
+| Find or create the shared security group (22/80/443 from anywhere) | `ensureSecurityGroup()` | `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:AuthorizeSecurityGroupIngress` |
+| Resolve the newest Canonical Ubuntu AMI | `resolveUbuntuAmi()` | `ec2:DescribeImages` |
+| Launch the instance, tagged `Name` + `ManagedBy=dockier` | `RunInstances` | `ec2:RunInstances`, `ec2:CreateTags` |
+| Wait for a public IP; later liveness checks | `waitForPublicIp()`, `ec2InstanceIsAlive()` | `ec2:DescribeInstances` |
+| Teardown | `terminateEc2Instance()` | `ec2:TerminateInstances` |
+
+`ec2:CreateTags` is not optional: tag-on-create is authorized separately, so
+without it `RunInstances` is denied outright.
+
+The security group is created with no `VpcId` and the launch passes no
+`SubnetId`, so this assumes the account has a **default VPC** in the region.
+Inferred from the API contract, not observed: in an account without one,
+`CreateSecurityGroup` is expected to fail.
 
 Without a CloudFormation service role, CloudFormation performs its operations
 using the permissions of the **calling identity**. That is why the caller needs
@@ -90,6 +140,23 @@ with the status alone plus a warning, rather than failing differently.
       "Sid": "AccountIdentity",
       "Effect": "Allow",
       "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    },
+    {
+      "Sid": "DokployServerProvisioning",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:ImportKeyPair",
+        "ec2:DescribeKeyPairs",
+        "ec2:CreateSecurityGroup",
+        "ec2:DescribeSecurityGroups",
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:DescribeImages",
+        "ec2:RunInstances",
+        "ec2:CreateTags",
+        "ec2:DescribeInstances",
+        "ec2:TerminateInstances"
+      ],
       "Resource": "*"
     },
     {
@@ -159,9 +226,10 @@ with the status alone plus a warning, rather than failing differently.
         "acm:RequestCertificate",
         "acm:AddTagsToCertificate",
         "acm:DescribeCertificate",
-        "acm:ListTagsForCertificate"
+        "acm:ListTagsForCertificate",
+        "acm:DeleteCertificate"
       ],
-      "Resource": "arn:aws:acm:us-east-1:<account-id>:certificate/*"
+      "Resource": "arn:aws:acm:us-east-1:*:certificate/*"
     },
     {
       "Sid": "StaticDomainCertificateDiscovery",
@@ -178,7 +246,14 @@ CloudFront does not support resource-level permissions for these actions, hence
 
 `acm:ListCertificates` is a list operation with no certificate in scope, so it
 does not support resource-level permissions either and must be `"*"`. The other
-four ACM actions are scoped to one region and one account.
+five ACM actions are pinned to `us-east-1`, which is the only region Dockier
+requests a certificate in. The account field is a `*` so the policy pastes into
+IAM unedited; replacing it with the account id changes nothing operationally,
+since an identity policy grants no cross-account access either way. What the
+region pin does buy is a bound on `acm:DeleteCertificate`: certificates outside
+`us-east-1` — an ALB's, say — are out of reach. Inside the region it still
+reaches every certificate; only the code restricts deletion to the ones tagged
+`dockier:managed` + `dockier:projectId`.
 
 `cloudfront:CreateInvalidation` is **not** included. No code path calls
 CloudFront directly today, so it would be an unused grant. It becomes necessary
@@ -257,10 +332,16 @@ There is no AWS call anywhere in that path, and Dockier never writes to a
 tenant's DNS — the user publishes the routing record and the ACM validation
 record at their own provider.
 
-**No ACM certificate is ever deleted.** Changing a project's domain set requests
-a new certificate (ACM certificates are immutable in their name list), and
-removing a domain deletes only the database row. Nothing calls
-`acm:DeleteCertificate`. Unused `PENDING_VALIDATION` certificates therefore
-accumulate in `us-east-1` until the account hits its ACM quota, at which point
-the quota error tells the operator to clean up by hand. This is a known leak,
-tracked as a follow-up in `.kiro/specs/custom-domain-ux/plan.md`.
+**Superseded certificates are reaped, by tag.** Changing a project's domain set
+requests a new certificate (ACM certificates are immutable in their name list),
+so each change leaves the previous one detached and unused. Those used to
+accumulate in `us-east-1` until the account hit its ACM quota — an earlier
+version of this document recorded that as a known leak and said nothing calls
+`acm:DeleteCertificate`. It does now: `reapOrphanedCertificates()` in
+`domains/domain/static/aws.ts` lists `ISSUED` and `PENDING_VALIDATION`
+certificates, keeps the one currently in use, and deletes the rest that carry
+**both** `dockier:managed = static-domains` and this project's
+`dockier:projectId`. A `ResourceInUseException` while CloudFront is still
+detaching is expected and left to the next reconcile. Hence
+`acm:DeleteCertificate` in the policy; without it the reap logs a warning and
+the leak comes back.
