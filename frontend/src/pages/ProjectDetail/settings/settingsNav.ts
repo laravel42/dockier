@@ -5,8 +5,6 @@ export type SettingsSection =
   | "deployments"
   | "environment"
   | "wordpress"
-  | "composer"
-  | "npm"
   | "notifications";
 
 export const SETTINGS_SECTION_TABS = [
@@ -14,8 +12,6 @@ export const SETTINGS_SECTION_TABS = [
   { key: "settingsDeployments", section: "deployments", label: "Deploy" },
   { key: "settingsEnvironment", section: "environment", label: "Environment" },
   { key: "settingsWordpress", section: "wordpress", label: "WordPress" },
-  { key: "settingsComposer", section: "composer", label: "Composer" },
-  { key: "settingsNpm", section: "npm", label: "NPM" },
   { key: "settingsNotifications", section: "notifications", label: "Notifications" },
 ] as const satisfies ReadonlyArray<{
   key: string;

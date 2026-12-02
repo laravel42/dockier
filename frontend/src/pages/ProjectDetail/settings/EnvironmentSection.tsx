@@ -48,6 +48,15 @@ export default function EnvironmentSection({ project, canManage }: Props) {
         <div className="mb-3">
           <p className="text-sm font-semibold text-text">Environment variables</p>
           <p className="text-xs text-text-muted mt-0.5">Your application's environment variables.</p>
+          {/* Replaces the Composer and npm credential sections, which stored nothing:
+              a build here runs in a container with no persistent home to hold an
+              auth.json, so a private registry is reached through these variables. */}
+          <p className="text-xs text-text-muted mt-1">
+            Private package registries go here too: Composer reads{" "}
+            <code className="rounded border border-border/50 bg-background px-1 py-0.5 font-mono">COMPOSER_AUTH</code>{" "}
+            as JSON, and an <code className="rounded border border-border/50 bg-background px-1 py-0.5 font-mono">.npmrc</code>{" "}
+            in your repository can reference a token defined here.
+          </p>
         </div>
 
         {loading ? (

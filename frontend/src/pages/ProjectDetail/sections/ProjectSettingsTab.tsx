@@ -6,8 +6,6 @@ import GeneralSection from "../settings/GeneralSection";
 import DeploymentsSection from "../settings/DeploymentsSection";
 import EnvironmentSection from "../settings/EnvironmentSection";
 import WordPressSection from "../settings/WordPressSection";
-import ComposerSection from "../settings/ComposerSection";
-import NpmSection from "../settings/NpmSection";
 import NotificationsSection from "../settings/NotificationsSection";
 import type { SettingsSection } from "../settings/settingsNav";
 
@@ -45,8 +43,6 @@ export default function ProjectSettingsTab({ project, section, analysis, onProje
       {section === "wordpress" && (
         <WordPressSection project={project} canManage={canManage} />
       )}
-      {section === "composer" && <ComposerSection canManage={canManage} />}
-      {section === "npm" && <NpmSection canManage={canManage} />}
       {section === "notifications" && <NotificationsSection canManage={canManage} />}
     </div>
   );
