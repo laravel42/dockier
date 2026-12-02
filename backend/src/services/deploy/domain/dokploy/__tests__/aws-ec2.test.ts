@@ -25,6 +25,8 @@ const CreateSecurityGroupCommand = makeCommand("CreateSecurityGroup");
 const DescribeSecurityGroupsCommand = makeCommand("DescribeSecurityGroups");
 const AuthorizeSecurityGroupIngressCommand = makeCommand("AuthorizeSecurityGroupIngress");
 const DescribeImagesCommand = makeCommand("DescribeImages");
+const DescribeInstanceTypeOfferingsCommand = makeCommand("DescribeInstanceTypeOfferings");
+const DescribeSubnetsCommand = makeCommand("DescribeSubnets");
 const RunInstancesCommand = makeCommand("RunInstances");
 const DescribeInstancesCommand = makeCommand("DescribeInstances");
 
@@ -51,6 +53,8 @@ vi.mock("../../../../../lib/aws-sdk.js", () => ({
     DescribeSecurityGroupsCommand,
     AuthorizeSecurityGroupIngressCommand,
     DescribeImagesCommand,
+    DescribeInstanceTypeOfferingsCommand,
+    DescribeSubnetsCommand,
     RunInstancesCommand,
     DescribeInstancesCommand,
   }),
@@ -94,6 +98,8 @@ function routeSend(opts: {
   createSecurityGroup?: () => unknown;
   authorizeIngress?: () => unknown;
   describeImages?: () => unknown;
+  describeInstanceTypeOfferings?: () => unknown;
+  describeSubnets?: () => unknown;
   runInstances?: () => unknown;
   describeInstances?: () => unknown;
 }) {
@@ -105,6 +111,8 @@ function routeSend(opts: {
       case "CreateSecurityGroup": return Promise.resolve((opts.createSecurityGroup ?? (() => ({ GroupId: "sg-123" })))());
       case "AuthorizeSecurityGroupIngress": return Promise.resolve((opts.authorizeIngress ?? (() => ({})))());
       case "DescribeImages": return Promise.resolve((opts.describeImages ?? (() => ({ Images: [{ ImageId: "ami-newest", CreationDate: "2025-01-01T00:00:00Z" }] })))());
+      case "DescribeInstanceTypeOfferings": return Promise.resolve((opts.describeInstanceTypeOfferings ?? (() => ({ InstanceTypeOfferings: [{ Location: "eu-west-1a" }, { Location: "eu-west-1b" }] })))());
+      case "DescribeSubnets": return Promise.resolve((opts.describeSubnets ?? (() => ({ Subnets: [{ SubnetId: "subnet-a", AvailabilityZone: "eu-west-1a" }, { SubnetId: "subnet-b", AvailabilityZone: "eu-west-1b" }] })))());
       case "RunInstances": return Promise.resolve((opts.runInstances ?? (() => ({ Instances: [{ InstanceId: "i-abc" }] })))());
       case "DescribeInstances": return Promise.resolve((opts.describeInstances ?? (() => ({ Reservations: [{ Instances: [{ State: { Name: "running" }, PublicIpAddress: "1.2.3.4" }] }] })))());
       default: throw new Error(`Unexpected command: ${command.__type}`);
@@ -117,6 +125,7 @@ function routeSend(opts: {
 // don't depend on the SDK's deeply-optional shapes.
 interface RunInstancesInput {
   InstanceType: string;
+  SubnetId?: string;
   KeyName: string;
   ImageId: string;
   SecurityGroupIds: string[];
@@ -235,6 +244,132 @@ describe("provisionEc2Instance — AMI resolution", () => {
     routeSend({ describeImages: () => ({ Images: [] }) });
 
     await expect(provisionEc2Instance(baseParams())).rejects.toThrow(/Ubuntu AMI/i);
+  });
+});
+
+// ─── Availability-zone selection ───────────────────────────────────
+
+describe("provisionEc2Instance — availability zone", () => {
+  it("launches in a default subnet whose AZ offers the instance type", async () => {
+    // us-east-1e-style AZ: a default subnet exists there, but the type is not
+    // sold in it, so that subnet must not be chosen.
+    routeSend({
+      describeInstanceTypeOfferings: () => ({ InstanceTypeOfferings: [{ Location: "eu-west-1b" }] }),
+      describeSubnets: () => ({
+        Subnets: [
+          { SubnetId: "subnet-noinstances", AvailabilityZone: "eu-west-1a" },
+          { SubnetId: "subnet-ok", AvailabilityZone: "eu-west-1b" },
+        ],
+      }),
+    });
+
+    await provisionEc2Instance(baseParams());
+
+    expect(inputFor<RunInstancesInput>("RunInstances").SubnetId).toBe("subnet-ok");
+  });
+
+  it("fails with a region-level message when no AZ offers the instance type", async () => {
+    routeSend({ describeInstanceTypeOfferings: () => ({ InstanceTypeOfferings: [] }) });
+
+    await expect(provisionEc2Instance(baseParams())).rejects.toThrow(/not offered in this region/);
+    expect(inputFor<RunInstancesInput>("RunInstances")).toBeUndefined();
+  });
+
+  it("lets EC2 pick the subnet when the offerings lookup is not permitted", async () => {
+    routeSend({
+      describeInstanceTypeOfferings: () => { throw awsError("UnauthorizedOperation"); },
+    });
+
+    const result = await provisionEc2Instance(baseParams());
+
+    expect(result.instanceId).toBe("i-abc");
+    expect(inputFor<RunInstancesInput>("RunInstances").SubnetId).toBeUndefined();
+  });
+
+  it("retries in an AZ named by the error when EC2 picked an unsupported one", async () => {
+    // What a tenant whose IAM policy predates the two describe permissions
+    // sees: no up-front AZ choice, and EC2 lands on us-east-1e.
+    let attempt = 0;
+    routeSend({
+      describeInstanceTypeOfferings: () => { throw awsError("UnauthorizedOperation"); },
+      runInstances: () => {
+        attempt += 1;
+        if (attempt === 1) {
+          throw awsError(
+            "Unsupported",
+            "Your requested instance type (t3.small) is not supported in your requested Availability Zone (us-east-1e). "
+            + "Please retry your request by not specifying an Availability Zone or choosing us-east-1a, us-east-1b.",
+          );
+        }
+        return { Instances: [{ InstanceId: "i-retried" }] };
+      },
+    });
+
+    const result = await provisionEc2Instance(baseParams());
+
+    expect(result.instanceId).toBe("i-retried");
+    const retry = sendMock.mock.calls.filter((c) => c[0]?.__type === "RunInstances").at(-1);
+    // The AZ that failed is named first in the message and must not be reused.
+    expect((retry?.[0]?.input as { Placement: { AvailabilityZone: string } }).Placement)
+      .toEqual({ AvailabilityZone: "us-east-1a" });
+  });
+
+  it("walks past a suggested AZ that has no default subnet", async () => {
+    // AWS lists the AZs that sell the type; this account's default subnets were
+    // partly deleted, so the first suggestion is unusable for a different
+    // reason and the next one must still be tried.
+    let attempt = 0;
+    routeSend({
+      describeInstanceTypeOfferings: () => { throw awsError("UnauthorizedOperation"); },
+      runInstances: () => {
+        attempt += 1;
+        if (attempt === 1) {
+          throw awsError(
+            "Unsupported",
+            "Your requested instance type (t3.small) is not supported in your requested Availability Zone (us-east-1e). "
+            + "Please retry your request by not specifying an Availability Zone or choosing us-east-1a, us-east-1b.",
+          );
+        }
+        if (attempt === 2) throw awsError("InvalidParameterValue", "No default subnet for availability zone: 'us-east-1a'.");
+        return { Instances: [{ InstanceId: "i-third" }] };
+      },
+    });
+
+    const result = await provisionEc2Instance(baseParams());
+
+    expect(result.instanceId).toBe("i-third");
+    const placements = sendMock.mock.calls
+      .filter((c) => c[0]?.__type === "RunInstances")
+      .map((c) => (c[0]?.input as { Placement?: { AvailabilityZone: string } }).Placement?.AvailabilityZone);
+    expect(placements).toEqual([undefined, "us-east-1a", "us-east-1b"]);
+  });
+
+  it("explains how to fix it when no suggested AZ has a default subnet", async () => {
+    let attempt = 0;
+    routeSend({
+      describeInstanceTypeOfferings: () => { throw awsError("UnauthorizedOperation"); },
+      runInstances: () => {
+        attempt += 1;
+        if (attempt === 1) {
+          throw awsError(
+            "Unsupported",
+            "Your requested instance type (t3.small) is not supported in your requested Availability Zone (us-east-1e). "
+            + "Please retry your request by not specifying an Availability Zone or choosing us-east-1a.",
+          );
+        }
+        // The only suggestion is also unusable — this is the error the user sees.
+        throw awsError("InvalidParameterValue", "No default subnet for availability zone: 'us-east-1a'.");
+      },
+    });
+
+    await expect(provisionEc2Instance(baseParams())).rejects.toThrow(/create-default-subnet/);
+  });
+
+  it("does not retry a launch failure that is not about the AZ", async () => {
+    routeSend({ runInstances: () => { throw awsError("VcpuLimitExceeded"); } });
+
+    await expect(provisionEc2Instance(baseParams())).rejects.toThrow(/capacity or quota limit/);
+    expect(sendMock.mock.calls.filter((c) => c[0]?.__type === "RunInstances")).toHaveLength(1);
   });
 });
 

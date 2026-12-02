@@ -145,7 +145,7 @@ export async function executeDokployPipeline(event: PipelineInput): Promise<void
     // ─── Stage 2 & 3: Parallel — Sync Git + Provision Server ─────
     const [gitResult, serverResult] = await Promise.all([
       stageSyncGit({ tenantId, gitConnectionId, repo, branch, log }),
-      stageProvisionServer({ projectId: projectId || deploymentId, providerId: event.providerId, tenantId, instanceType: event.instanceType, client, log }),
+      stageProvisionServer({ projectId: projectId || deploymentId, providerId: event.providerId, tenantId, instanceType: event.instanceType, region: event.region, client, log }),
     ]);
     await checkpoint();
 

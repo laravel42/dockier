@@ -105,6 +105,7 @@ export async function executeComposePipeline(event: PipelineInput): Promise<void
         providerId: event.providerId,
         tenantId,
         instanceType: event.instanceType,
+        region: event.region,
         client,
         log,
       }),

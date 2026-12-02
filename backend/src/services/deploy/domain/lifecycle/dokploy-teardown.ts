@@ -208,7 +208,7 @@ export async function teardownDokployProject(
     // the billable resource, so stopping it is the priority and is independent
     // of the provider-side record.
     if (server.instanceId) {
-      const vmStep = await terminateCloudInstance(server.providerId, server.instanceId);
+      const vmStep = await terminateCloudInstance(server.providerId, server.instanceId, server.region);
       steps.push(vmStep);
       vmRemoved = vmStep.success;
     }
@@ -290,8 +290,15 @@ export async function teardownDokployProject(
 /**
  * Terminate the tenant's cloud VM by resolving the provider from the server's
  * providerId and dispatching to the AWS or GCP teardown path.
+ *
+ * `region` is the one recorded on the server mapping — the region the VM was
+ * actually launched in, which the wizard can make differ from the provider's
+ * default. Terminating in the wrong region answers InvalidInstanceID.NotFound,
+ * which this path treats as "already gone": the step reports success and the
+ * VM keeps running and billing. Null for servers provisioned before migration
+ * 0096, which ran in the provider's region.
  */
-async function terminateCloudInstance(providerId: string, instanceId: string): Promise<DokployTeardownStep> {
+async function terminateCloudInstance(providerId: string, instanceId: string, region?: string | null): Promise<DokployTeardownStep> {
   const resource = `cloud instance ${instanceId}`;
 
   const creds = await getProviderCredentialsSafe(providerId);
@@ -301,7 +308,7 @@ async function terminateCloudInstance(providerId: string, instanceId: string): P
 
   if (creds.credential.kind === "aws") {
     return runStep(resource, () => terminateEc2Instance(
-      toAwsCredentials(creds.credential, creds.region || "us-east-1"),
+      toAwsCredentials(creds.credential, region || creds.region || "us-east-1"),
       instanceId,
     ), "cloud");
   }

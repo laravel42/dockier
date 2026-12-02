@@ -701,6 +701,7 @@ export type Database = {
           dokploy_server_id: string;
           server_ip: string;
           instance_id: string | null;
+          region: string | null;
           server_status: string;
           ssh_private_key_encrypted: string | null;
           created_at: string;

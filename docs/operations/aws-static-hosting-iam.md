@@ -101,6 +101,7 @@ profile, no Elastic IP, no CloudFormation.
 | Register Dokploy's SSH key | `ImportKeyPair`, `DescribeKeyPairs` on a duplicate | `ec2:ImportKeyPair`, `ec2:DescribeKeyPairs` |
 | Find or create the shared security group (22/80/443 from anywhere) | `ensureSecurityGroup()` | `ec2:DescribeSecurityGroups`, `ec2:CreateSecurityGroup`, `ec2:AuthorizeSecurityGroupIngress` |
 | Resolve the newest Canonical Ubuntu AMI | `resolveUbuntuAmi()` | `ec2:DescribeImages` |
+| Pick a subnet in an AZ that offers the instance type | `resolveSubnetForType()` | `ec2:DescribeInstanceTypeOfferings`, `ec2:DescribeSubnets` |
 | Launch the instance, tagged `Name` + `ManagedBy=dockier` | `RunInstances` | `ec2:RunInstances`, `ec2:CreateTags` |
 | Wait for a public IP; later liveness checks | `waitForPublicIp()`, `ec2InstanceIsAlive()` | `ec2:DescribeInstances` |
 | Teardown | `terminateEc2Instance()` | `ec2:TerminateInstances` |
@@ -108,10 +109,21 @@ profile, no Elastic IP, no CloudFormation.
 `ec2:CreateTags` is not optional: tag-on-create is authorized separately, so
 without it `RunInstances` is denied outright.
 
-The security group is created with no `VpcId` and the launch passes no
-`SubnetId`, so this assumes the account has a **default VPC** in the region.
-Inferred from the API contract, not observed: in an account without one,
-`CreateSecurityGroup` is expected to fail.
+The security group is created with no `VpcId`, so this assumes the account has
+a **default VPC** in the region. Observed, not inferred: in a region whose
+default VPC had been deleted, `CreateSecurityGroup` fails with
+`VPCIdNotSpecified` / "No default VPC for this user". The fix is one call,
+`aws ec2 create-default-vpc --region <region>`, or VPC → Actions → Create
+default VPC in the console.
+
+The launch does pass a `SubnetId`, chosen from the default subnets. Not every
+AZ offers every instance type — `us-east-1e` has no Nitro hardware, so no
+`t3.*` — and EC2's own random pick of a default subnet lands there often
+enough to fail roughly one launch in six. The two describe permissions above
+are what let that choice happen before the launch instead. They are
+best-effort: denied, the code falls back to letting EC2 choose and, if the
+launch then fails on the AZ, retries in one of the AZs AWS names in the error.
+So a narrower policy still works, just noisily.
 
 Without a CloudFormation service role, CloudFormation performs its operations
 using the permissions of the **calling identity**. That is why the caller needs
@@ -152,6 +164,8 @@ with the status alone plus a warning, rather than failing differently.
         "ec2:DescribeSecurityGroups",
         "ec2:AuthorizeSecurityGroupIngress",
         "ec2:DescribeImages",
+        "ec2:DescribeInstanceTypeOfferings",
+        "ec2:DescribeSubnets",
         "ec2:RunInstances",
         "ec2:CreateTags",
         "ec2:DescribeInstances",

@@ -22,6 +22,8 @@ export const AWS_IAM_POLICY = JSON.stringify(
           "ec2:DescribeSecurityGroups",
           "ec2:AuthorizeSecurityGroupIngress",
           "ec2:DescribeImages",
+          "ec2:DescribeInstanceTypeOfferings",
+          "ec2:DescribeSubnets",
           "ec2:RunInstances",
           "ec2:CreateTags",
           "ec2:DescribeInstances",

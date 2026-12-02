@@ -62,6 +62,8 @@ export async function stageProvisionServer(params: {
   tenantId?: string;
   /** Selected plan's instance size (e.g. "t3.small"). Optional — defaults per provider. */
   instanceType?: string;
+  /** Region chosen in the deploy wizard. Falls back to the provider's region. */
+  region?: string;
   client: DokployClient;
   log: (line: string) => Promise<void>;
 }): Promise<ProvisionServerResult> {
@@ -137,7 +139,9 @@ export async function stageProvisionServer(params: {
     );
   }
 
-  const { credential, region } = creds;
+  const { credential } = creds;
+  // The wizard's choice wins over the provider's default region.
+  const region = params.region || creds.region;
   if (credential.kind === "aws") {
     return provisionAwsServer({ projectId, providerId, tenantId, instanceType, credential, region, client, log });
   }
@@ -213,7 +217,7 @@ async function provisionAwsServer(params: {
   // would otherwise leave a running instance with no dokploy_servers row —
   // orphaned and invisible to teardown. dokployServerId is "" until the Dokploy
   // server is registered (the column is nullable TEXT, so "" is accepted).
-  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, serverStatus: "provisioning" });
+  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, region, serverStatus: "provisioning" });
 
   // Wait for SSH before handing the box to Dokploy's setup (which SSHes in).
   await log(`[stage:provision-server] Waiting for SSH on ${serverIp}:22...`);
@@ -225,7 +229,7 @@ async function provisionAwsServer(params: {
     throw new Error(`Provisioned instance ${instanceId} (${serverIp}) did not become SSH-reachable in time`);
   }
 
-  return registerServerInDokploy({ projectId, providerId, serverIp, instanceId, instanceType: launchedType, sshPrivateKey: dockierKey.privateKeyPem, client, log });
+  return registerServerInDokploy({ projectId, providerId, serverIp, instanceId, instanceType: launchedType, region, sshPrivateKey: dockierKey.privateKeyPem, client, log });
 }
 
 /**
@@ -283,7 +287,7 @@ async function provisionGcpServer(params: {
 
   // Persist the VM's instanceId immediately (see the AWS path for rationale):
   // a VM provisioned but not yet registered must still leave a row for teardown.
-  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, serverStatus: "provisioning" });
+  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, region, serverStatus: "provisioning" });
 
   await log(`[stage:provision-server] Waiting for SSH on ${serverIp}:22...`);
   const reachable = await waitForSsh(serverIp, 22, {
@@ -294,7 +298,7 @@ async function provisionGcpServer(params: {
     throw new Error(`Provisioned instance ${instanceId} (${serverIp}) did not become SSH-reachable in time`);
   }
 
-  return registerServerInDokploy({ projectId, providerId, serverIp, instanceId, instanceType: launchedType, sshPrivateKey: dockierKey.privateKeyPem, client, log });
+  return registerServerInDokploy({ projectId, providerId, serverIp, instanceId, instanceType: launchedType, region, sshPrivateKey: dockierKey.privateKeyPem, client, log });
 }
 
 /**
@@ -353,7 +357,7 @@ async function getDokployPublicKey(client: DokployClient, sshKeyId: string): Pro
  *    silently reusing a dead server is the failure mode we're fixing.
  */
 async function mappedInstanceIsAlive(
-  existing: { instanceId?: string | null; providerId: string; serverIp: string },
+  existing: { instanceId?: string | null; providerId: string; serverIp: string; region?: string | null },
   log: (line: string) => Promise<void>,
 ): Promise<boolean> {
   if (!existing.instanceId) return true;
@@ -366,8 +370,12 @@ async function mappedInstanceIsAlive(
     }
 
     if (creds.credential.kind === "aws") {
+      // The VM's own region, not the provider's: they differ whenever the
+      // wizard picked a region, and DescribeInstances in the wrong region
+      // answers NotFound — which reads here as "dead" and re-provisions a
+      // second VM beside the live one.
       return await ec2InstanceIsAlive(
-        toAwsCredentials(creds.credential, creds.region || "us-east-1"),
+        toAwsCredentials(creds.credential, existing.region || creds.region || "us-east-1"),
         existing.instanceId,
       );
     }
@@ -478,12 +486,14 @@ export async function registerServerInDokploy(params: {
   instanceId?: string;
   /** Size of the VM being registered, when Dockier launched it. */
   instanceType?: string;
+  /** Region the VM was launched in, when Dockier launched it. */
+  region?: string;
   /** Dockier-owned SSH private key (PEM) to persist encrypted for command execution. */
   sshPrivateKey?: string;
   client: DokployClient;
   log: (line: string) => Promise<void>;
 }): Promise<ProvisionServerResult> {
-  const { projectId, providerId, serverIp, instanceId, instanceType, sshPrivateKey, client, log } = params;
+  const { projectId, providerId, serverIp, instanceId, instanceType, region, sshPrivateKey, client, log } = params;
 
   const sshKeyId = env.DOKPLOY_SSH_KEY_ID;
   if (!sshKeyId) {
@@ -528,6 +538,7 @@ export async function registerServerInDokploy(params: {
     dokployServerId: server.serverId,
     serverIp,
     instanceId,
+    region,
     serverStatus: "provisioning",
     sshPrivateKey,
   });

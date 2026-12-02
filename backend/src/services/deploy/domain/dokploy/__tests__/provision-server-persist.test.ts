@@ -131,4 +131,30 @@ describe("AWS VM path — persist instanceId before SSH", () => {
       expect.objectContaining({ instanceId: "i-dead", serverIp: "9.9.9.9", serverStatus: "provisioning" }),
     );
   });
+
+  it("launches in the region the wizard chose, and records it", async () => {
+    // The provider's own region is the fallback, not the decision: the deploy
+    // wizard picks a region per deployment. The launched region is persisted
+    // because every later call targeting the instance id is region-scoped.
+    getProviderCredentialsSafe.mockResolvedValue({
+      provider: "aws",
+      region: "us-east-1",
+      credential: { kind: "aws", accessKeyId: "AKIA", secretAccessKey: "secret" },
+    });
+    provisionEc2Instance.mockResolvedValue({ instanceId: "i-eu", publicIp: "9.9.9.9", instanceType: "t3.medium" });
+    waitForSsh.mockResolvedValue(false);
+
+    const client = { listSSHKeys: vi.fn(async () => [{ sshKeyId: "ssh-key-1", publicKey: "ssh-rsa AAAA" }]) } as unknown as DokployClient;
+
+    await expect(
+      stageProvisionServer({ projectId: "proj-1", providerId: "prov-1", region: "eu-central-1", client, log }),
+    ).rejects.toThrow(/SSH-reachable/i);
+
+    expect(provisionEc2Instance).toHaveBeenCalledWith(
+      expect.objectContaining({ credentials: expect.objectContaining({ region: "eu-central-1" }) }),
+    );
+    expect(upsertServer).toHaveBeenCalledWith(
+      expect.objectContaining({ instanceId: "i-eu", region: "eu-central-1" }),
+    );
+  });
 });

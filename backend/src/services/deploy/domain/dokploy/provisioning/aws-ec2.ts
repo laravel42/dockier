@@ -131,6 +131,8 @@ export async function provisionEc2Instance(params: ProvisionEc2Params): Promise<
     DescribeSecurityGroupsCommand,
     AuthorizeSecurityGroupIngressCommand,
     DescribeImagesCommand,
+    DescribeInstanceTypeOfferingsCommand,
+    DescribeSubnetsCommand,
     RunInstancesCommand,
     DescribeInstancesCommand,
   } = await getEc2();
@@ -171,39 +173,78 @@ export async function provisionEc2Instance(params: ProvisionEc2Params): Promise<
 
   // ─── 4. Launch the instance ────────────────────────────────────
   const type = instanceType || DEFAULT_INSTANCE_TYPE;
+
+  // Pin the subnet to an AZ that actually offers this instance type.
+  const subnetId = await resolveSubnetForType(ec2, {
+    DescribeInstanceTypeOfferingsCommand,
+    DescribeSubnetsCommand,
+  }, type, log);
+
   await log(`Launching EC2 instance (${type}, ${imageId})...`);
 
-  let instanceId: string;
-  try {
-    const runResult = await ec2.send(new RunInstancesCommand({
-      ImageId: imageId,
-      InstanceType: type as never,
-      MinCount: 1,
-      MaxCount: 1,
-      KeyName: keyPairName,
-      SecurityGroupIds: [securityGroupId],
-      // Enable root SSH on first boot so Dokploy (which connects as root) can
-      // run its server setup — Ubuntu blocks root SSH by default.
-      UserData: rootSshUserData(sshPublicKey, extraPublicKeys),
-      BlockDeviceMappings: [{
-        DeviceName: "/dev/sda1",
-        Ebs: { VolumeSize: 30, VolumeType: "gp3", DeleteOnTermination: true },
-      }],
-      TagSpecifications: [{
-        ResourceType: "instance",
-        Tags: [
-          { Key: "Name", Value: instanceName },
-          { Key: "ManagedBy", Value: "dockier" },
-          ...Object.entries(params.tags ?? {}).map(([Key, Value]) => ({ Key, Value })),
-        ],
-      }],
-    }));
+  const launchInput: import("@aws-sdk/client-ec2").RunInstancesCommandInput = {
+    ImageId: imageId,
+    InstanceType: type as never,
+    MinCount: 1,
+    MaxCount: 1,
+    KeyName: keyPairName,
+    SecurityGroupIds: [securityGroupId],
+    ...(subnetId ? { SubnetId: subnetId } : {}),
+    // Enable root SSH on first boot so Dokploy (which connects as root) can
+    // run its server setup — Ubuntu blocks root SSH by default.
+    UserData: rootSshUserData(sshPublicKey, extraPublicKeys),
+    BlockDeviceMappings: [{
+      DeviceName: "/dev/sda1",
+      Ebs: { VolumeSize: 30, VolumeType: "gp3", DeleteOnTermination: true },
+    }],
+    TagSpecifications: [{
+      ResourceType: "instance",
+      Tags: [
+        { Key: "Name", Value: instanceName },
+        { Key: "ManagedBy", Value: "dockier" },
+        ...Object.entries(params.tags ?? {}).map(([Key, Value]) => ({ Key, Value })),
+      ],
+    }],
+  };
 
+  const run = async (input: typeof launchInput) => {
+    const runResult = await ec2.send(new RunInstancesCommand(input));
     const launched = runResult.Instances?.[0]?.InstanceId;
     if (!launched) throw new Error("RunInstances returned no instance ID");
-    instanceId = launched;
+    return launched;
+  };
+
+  let instanceId: string | undefined;
+  try {
+    instanceId = await run(launchInput);
   } catch (err) {
-    throw wrapAwsError(err, "launch EC2 instance");
+    // Second line of defence for the AZ problem resolveSubnetForType solves up
+    // front: when that lookup was not permitted, EC2 still picked the AZ, and
+    // it can pick one that does not offer the type. The error names the AZs
+    // that do, so walk them. Placement alone is enough — with no SubnetId, EC2
+    // uses the default subnet of the named AZ.
+    //
+    // Every suggested AZ is tried, not just the first: AWS lists the AZs that
+    // offer the instance type, which is not the same as the AZs this account
+    // has a default subnet in. An account whose default subnets were partly
+    // deleted answers "No default subnet for availability zone" for some of
+    // them, and that is a reason to try the next one, not to give up.
+    let lastErr: unknown = err;
+    const azs = suggestedAzs(getErrMsg(err));
+    if (azs.length === 0) throw wrapAwsError(err, "launch EC2 instance");
+
+    for (const az of azs) {
+      await log(`${type} cannot launch in the AZ EC2 picked; trying ${az}...`);
+      try {
+        instanceId = await run({ ...launchInput, Placement: { AvailabilityZone: az } });
+        break;
+      } catch (retryErr) {
+        lastErr = retryErr;
+        if (!isAzRetryable(getErrMsg(retryErr))) break;
+      }
+    }
+
+    if (!instanceId) throw wrapAwsError(lastErr, "launch EC2 instance");
   }
 
   await log(`Instance ${instanceId} launched. Waiting for public IP...`);
@@ -274,6 +315,102 @@ async function ensureSecurityGroup(
   }
 
   return groupId;
+}
+
+/**
+ * The AZ names AWS suggests in an "instance type is not supported in your
+ * requested Availability Zone" error: "... or choosing us-east-1a, us-east-1b".
+ *
+ * shortcut: parses the message, because the structured error carries no AZ
+ * list. Only the text after "choosing" is read, so the AZ that just failed
+ * (named earlier, in parentheses) is never among the results. Returns nothing
+ * for any other error, which the caller treats as "not retryable". Drop this
+ * once the tenant policy reliably allows DescribeInstanceTypeOfferings and the
+ * up-front subnet choice can be trusted.
+ */
+function suggestedAzs(message: string): string[] {
+  const tail = message.split(/\bchoosing\b/i)[1];
+  if (!tail || !/not supported in your requested availability zone/i.test(message)) return [];
+  return [...tail.matchAll(/[a-z]{2}-[a-z]+-\d[a-z]/g)].map((m) => m[0]);
+}
+
+/**
+ * Is this launch failure specific to the AZ that was tried, i.e. worth trying
+ * the next suggested one? A missing default subnet and a sold-out AZ are; a
+ * quota or credential problem is not, and would just repeat five times.
+ */
+function isAzRetryable(message: string): boolean {
+  return /no default subnet for availability zone|not supported in your requested availability zone|InsufficientInstanceCapacity|Unsupported/i.test(message);
+}
+
+/**
+ * Pick a default subnet in an AZ that offers `instanceType`.
+ *
+ * Without a SubnetId, EC2 picks a default subnet on its own — at random across
+ * the AZs of the default VPC. Not every AZ offers every instance type: the
+ * older ones (classically `us-east-1e`) have no Nitro hardware, so no `t3.*`,
+ * and landing there fails the launch outright with "not supported in your
+ * requested Availability Zone". The AZ was never requested, which makes AWS's
+ * own advice ("retry without specifying an Availability Zone") a dead end —
+ * what pins it is the implicit subnet. Roughly one launch in six failed.
+ *
+ * Best-effort: returns undefined when the offerings or subnets cannot be read
+ * (e.g. the tenant's IAM policy omits DescribeInstanceTypeOfferings), leaving
+ * EC2 to choose as before rather than turning a working deploy into a failure.
+ */
+async function resolveSubnetForType(
+  ec2: import("@aws-sdk/client-ec2").EC2Client,
+  cmds: {
+    DescribeInstanceTypeOfferingsCommand: typeof import("@aws-sdk/client-ec2").DescribeInstanceTypeOfferingsCommand;
+    DescribeSubnetsCommand: typeof import("@aws-sdk/client-ec2").DescribeSubnetsCommand;
+  },
+  instanceType: string,
+  log: (line: string) => Promise<void> | void,
+): Promise<string | undefined> {
+  const { DescribeInstanceTypeOfferingsCommand, DescribeSubnetsCommand } = cmds;
+  try {
+    const offerings = await ec2.send(new DescribeInstanceTypeOfferingsCommand({
+      LocationType: "availability-zone",
+      Filters: [{ Name: "instance-type", Values: [instanceType] }],
+    }));
+    const zones = new Set(
+      (offerings.InstanceTypeOfferings ?? []).map((o) => o.Location).filter(Boolean),
+    );
+    // Zero offerings is a definitive answer, not a failed lookup: the type is
+    // sold in no AZ of this region. Say so instead of letting RunInstances
+    // report it as an AZ problem.
+    if (zones.size === 0) {
+      throw new Error(
+        `Instance type ${instanceType} is not offered in this region. Pick another region or plan.`,
+      );
+    }
+
+    const subnets = await ec2.send(new DescribeSubnetsCommand({
+      Filters: [{ Name: "default-for-az", Values: ["true"] }],
+    }));
+    const usable = (subnets.Subnets ?? [])
+      .filter((s) => s.SubnetId && s.AvailabilityZone && zones.has(s.AvailabilityZone))
+      .sort((a, b) => (a.AvailabilityZone! < b.AvailabilityZone! ? -1 : 1));
+
+    const chosen = usable[0];
+    if (!chosen?.SubnetId) {
+      await log(`Could not find a default subnet in an AZ offering ${instanceType}; letting EC2 choose.`);
+      return undefined;
+    }
+    await log(`Using subnet ${chosen.SubnetId} (${chosen.AvailabilityZone}), which offers ${instanceType}`);
+    return chosen.SubnetId;
+  } catch (err) {
+    // A region with no offerings is a real failure — surface it. Anything else
+    // (permissions, transient API error) falls back to EC2's own choice.
+    if (err instanceof Error && err.message.includes("not offered in this region")) throw err;
+    const denied = /not authorized|UnauthorizedOperation|AccessDenied/i.test(getErrMsg(err));
+    await log(
+      denied
+        ? `This provider's AWS credentials cannot call ec2:DescribeInstanceTypeOfferings / ec2:DescribeSubnets, so the Availability Zone cannot be chosen up front. Add both to the provider's IAM policy (Settings → Providers shows it). Letting EC2 choose for now.`
+        : `Could not verify which AZs offer ${instanceType} (${getErrMsg(err)}); letting EC2 choose.`,
+    );
+    return undefined;
+  }
 }
 
 async function resolveUbuntuAmi(
@@ -367,6 +504,14 @@ function wrapAwsError(err: unknown, action: string): Error {
   }
   if (name === "InvalidClientTokenId" || name === "SignatureDoesNotMatch") {
     return new Error(`Failed to ${action}: the AWS credentials for this provider are invalid (${name}).`);
+  }
+  if (/no default subnet for availability zone/i.test(message)) {
+    return new Error(
+      `Failed to ${action}: ${message} This AWS account's default VPC has no default subnet in the Availability Zones ` +
+      "that offer this instance type. Recreate them with " +
+      "`aws ec2 create-default-subnet --availability-zone <az>` (one per zone), or grant the provider's credentials " +
+      "ec2:DescribeSubnets and ec2:DescribeInstanceTypeOfferings so Dockier can pick a zone that works.",
+    );
   }
   if (name.includes("LimitExceeded") || name.includes("InsufficientInstanceCapacity") || name === "VcpuLimitExceeded") {
     return new Error(`Failed to ${action}: the AWS account hit a capacity or quota limit (${name}). Try a different instance type or region, or request a limit increase.`);

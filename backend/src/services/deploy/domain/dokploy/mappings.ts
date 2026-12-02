@@ -41,6 +41,14 @@ export interface ServerMapping {
   dokployServerId: string;
   serverIp: string;
   instanceId: string | null;
+  /**
+   * Cloud region the VM actually runs in. May differ from the provider's
+   * configured region, because the deploy wizard picks a region per deployment.
+   * Every API call that targets `instanceId` is region-scoped, so callers must
+   * prefer this over the provider's region. Null for servers provisioned before
+   * migration 0096 — those ran in the provider's region, which is the fallback.
+   */
+  region: string | null;
   serverStatus: string;
   /**
    * Dockier-owned SSH private key for this server, decrypted. Present only for
@@ -216,6 +224,7 @@ export async function getServer(projectId: string): Promise<ServerMapping | null
     dokployServerId: data.dokploy_server_id,
     serverIp: data.server_ip,
     instanceId: data.instance_id,
+    region: data.region,
     serverStatus: data.server_status,
     sshPrivateKey: decryptServerKey(data.ssh_private_key_encrypted, data.project_id),
   };
@@ -247,6 +256,8 @@ export async function upsertServer(params: {
   dokployServerId: string;
   serverIp: string;
   instanceId?: string;
+  /** Region the VM was launched in. Omit to leave any stored region untouched. */
+  region?: string;
   serverStatus?: string;
   /**
    * Dockier-owned SSH private key (plaintext) to persist encrypted. Omit to
@@ -263,6 +274,10 @@ export async function upsertServer(params: {
     instance_id: params.instanceId ?? null,
     server_status: params.serverStatus ?? "provisioning",
     updated_at: nowIso(),
+    // Same rule as the key column below: only write it when supplied, so a
+    // later upsert that just refreshes status cannot blank the region teardown
+    // needs to find the VM.
+    ...(params.region ? { region: params.region } : {}),
     // Only touch the key column when a new key is supplied, so redeploys that
     // reuse the box preserve the existing encrypted key.
     ...(params.sshPrivateKey ? { ssh_private_key_encrypted: encryptJson(params.sshPrivateKey) } : {}),
@@ -285,6 +300,7 @@ export async function upsertServer(params: {
     dokployServerId: row.dokploy_server_id,
     serverIp: row.server_ip,
     instanceId: row.instance_id,
+    region: row.region,
     serverStatus: row.server_status,
     sshPrivateKey: decryptServerKey(row.ssh_private_key_encrypted, row.project_id),
   };

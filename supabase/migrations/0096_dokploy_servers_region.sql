@@ -1,0 +1,13 @@
+-- Record the region a Dockier-provisioned VM actually runs in.
+--
+-- The deploy wizard picks a region per deployment, so it can differ from
+-- server_providers.region (the provider's default). Every cloud API call that
+-- targets the VM by instance id is region-scoped: the liveness check before
+-- reusing a mapped server, and the teardown's terminate. Called against the
+-- wrong region, both get InvalidInstanceID.NotFound — which each path reads as
+-- "already gone", so the VM survives teardown and keeps billing on the
+-- tenant's own account.
+--
+-- Null for servers provisioned before this column. Those were launched in the
+-- provider's region, which is exactly the fallback callers use.
+ALTER TABLE dokploy_servers ADD COLUMN IF NOT EXISTS region TEXT;
