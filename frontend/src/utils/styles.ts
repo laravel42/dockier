@@ -129,6 +129,17 @@ export const settingsCardGridCls =
 export const cardGridCls =
   "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4";
 
+/**
+ * Projects card grid. Each card has a floor width so the Deploy and Security
+ * tiles can always keep their label + date on a single row (see Tile in
+ * ProjectSignals). `auto-fit` drops a column when cards no longer fit at that
+ * floor, rather than letting the tiles wrap. 350px fits "Security" + the longest
+ * relative date ("NNmo ago" / "just now") across two tiles plus the card and
+ * tile padding — measured content need is ~342px; 350 leaves a small buffer.
+ */
+export const projectCardGridCls =
+  "grid gap-4 grid-cols-1 min-[740px]:grid-cols-[repeat(auto-fit,minmax(350px,1fr))]";
+
 /** Table wrapper — list pages */
 export const tablePanelCls = "overflow-hidden rounded-xl border border-border/50 bg-card/40 backdrop-blur";
 

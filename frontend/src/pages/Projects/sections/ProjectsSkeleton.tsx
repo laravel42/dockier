@@ -1,6 +1,6 @@
 import Skeleton from "@/components/ui/Skeleton";
 import DataTable from "@/components/ui/DataTable";
-import { cardCls, cardGridCls, tableCellCls } from "@/utils/styles";
+import { cardCls, projectCardGridCls, tableCellCls } from "@/utils/styles";
 import type { ViewMode } from "@/hooks/useViewMode";
 
 const ROWS = 8;
@@ -11,14 +11,16 @@ export default function ProjectsSkeleton({ viewMode }: { viewMode: ViewMode }) {
   if (viewMode === "table") {
     return (
       <div aria-busy="true">
-        <DataTable label="Loading projects" columns={["Name", "Repository", "Branch", "Tech", "Created"]}>
+        <DataTable label="Loading projects" columns={["Name", "Deploy", "Tech", "Security"]}>
           {rows.map((i) => (
             <tr key={i}>
-              <td className={tableCellCls}><Skeleton className="h-4 w-32" /></td>
-              <td className={tableCellCls}><Skeleton className="h-4 w-40" /></td>
+              <td className={tableCellCls}>
+                <Skeleton className="h-4 w-32" />
+                <Skeleton className="mt-1.5 h-3 w-40" />
+              </td>
+              <td className={tableCellCls}><Skeleton className="h-4 w-28" /></td>
               <td><Skeleton className="h-5 w-16" /></td>
               <td><Skeleton className="h-5 w-28" /></td>
-              <td><Skeleton className="h-3 w-24" /></td>
             </tr>
           ))}
         </DataTable>
@@ -26,22 +28,23 @@ export default function ProjectsSkeleton({ viewMode }: { viewMode: ViewMode }) {
     );
   }
   return (
-    <div className={cardGridCls} aria-busy="true">
+    <div className={projectCardGridCls} aria-busy="true">
       {rows.map((i) => (
         <div key={i} className={`${cardCls} flex flex-col gap-3 p-4`}>
-          <div className="flex items-center gap-3">
-            <Skeleton className="size-8 shrink-0" />
-            <Skeleton className="h-4 w-2/3" />
+          <div className="flex items-start gap-3">
+            <Skeleton className="size-10 shrink-0 rounded-xl" />
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/2" />
+            </div>
           </div>
-          <Skeleton className="h-4 w-1/2" />
+          <div className="mt-auto grid grid-cols-2 gap-2">
+            <Skeleton className="h-14" />
+            <Skeleton className="h-14" />
+          </div>
           <div className="flex gap-1.5">
             <Skeleton className="h-5 w-14" />
             <Skeleton className="h-5 w-14" />
-            <Skeleton className="h-5 w-14" />
-          </div>
-          <div className="mt-auto flex items-center justify-between gap-2">
-            <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-5 w-16" />
           </div>
         </div>
       ))}

@@ -13,7 +13,7 @@ import ProjectTable from "./sections/ProjectTable";
 import ProjectCard from "./sections/ProjectCard";
 import ProjectsSkeleton from "./sections/ProjectsSkeleton";
 import { PlusIcon } from "lucide-react";
-import { cardGridCls } from "@/utils/styles";
+import { projectCardGridCls } from "@/utils/styles";
 
 export default function Projects() {
   const { has } = usePermissions();
@@ -108,7 +108,7 @@ export default function Projects() {
               onSelect={(id) => navigate(`/projects/${id}`)}
             />
           ) : (
-            <div className={cardGridCls}>
+            <div className={projectCardGridCls}>
               {orderedProjects.map((p) => (
                 <ProjectCard
                   key={p.id}

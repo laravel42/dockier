@@ -1,185 +1,114 @@
 import type { ReactNode } from "react";
-import { RocketIcon, ShieldCheckIcon } from "lucide-react";
 import SeverityBadge from "@/components/SeverityBadge";
 import { timeAgo } from "@/utils/timeAgo";
-import { scanFindingSeverityDotClass, scanStatusDot } from "@/utils/scanSummary";
+import { scanStatusDot } from "@/utils/scanSummary";
 import type { Deployment, DeploymentStatus, InfraState } from "@/types";
 import type { ScanActivity } from "../useProjectActivity";
 
-type DotAnim = "none" | "pulse" | "ping";
+/* ── Deploy state — single source of truth for the card tile + list column ───
+ * `label` is the concise card wording; `tip` the descriptive list wording. */
+type DeployTone = "live" | "progress" | "failed" | "torndown" | "none";
 
-/** Status dot. `ping` draws an expanding ring (attention); `pulse` fades gently.
- * Both animations are gated on `motion-safe:` so prefers-reduced-motion is honoured. */
-function Dot({ cls, anim = "none" }: { cls: string; anim?: DotAnim }) {
+function deployState(status: DeploymentStatus | undefined, infraState: InfraState | undefined): { tone: DeployTone; label: string; tip: string } {
+  if (status === "building" || status === "deploying" || status === "pending") return { tone: "progress", label: "Deploying", tip: "Deploying now" };
+  if (status === "failed") return { tone: "failed", label: "Failed", tip: "Failed" };
+  if (infraState === "torn_down" || status === "destroyed" || status === "cancelled") return { tone: "torndown", label: "Torn down", tip: "Infrastructure torn down" };
+  if (infraState === "live" || status === "success") return { tone: "live", label: "Live", tip: "Deployed" };
+  return { tone: "none", label: "Not deployed", tip: "Awaiting first deploy" };
+}
+
+const TONE_BG: Record<Exclude<DeployTone, "none">, string> = {
+  live: "bg-success-500",
+  progress: "bg-warning-500",
+  failed: "bg-danger-500",
+  torndown: "bg-secondary-400",
+};
+
+function StatusDot({ cls, anim = "none", size = "sm" }: { cls: string; anim?: "none" | "pulse" | "ping"; size?: "sm" | "lg" }) {
+  const dim = size === "lg" ? "size-3" : "size-1.5";
   if (anim === "ping") {
     return (
-      <span className="relative flex size-1.5 shrink-0" aria-hidden="true">
+      <span className={`relative inline-flex ${dim} shrink-0`} aria-hidden="true">
         <span className={`absolute inline-flex size-full rounded-full ${cls} opacity-75 motion-safe:animate-ping`} />
-        <span className={`relative inline-flex size-1.5 rounded-full ${cls}`} />
+        <span className={`relative inline-flex size-full rounded-full ${cls}`} />
       </span>
     );
   }
+  return <span className={`${dim} shrink-0 rounded-full ${cls} ${anim === "pulse" ? "motion-safe:animate-pulse" : ""}`} aria-hidden="true" />;
+}
+
+/** A hollow ring — a project added but never deployed. */
+function OutlineDot({ size = "sm" }: { size?: "sm" | "lg" }) {
+  const dim = size === "lg" ? "size-3" : "size-1.5";
+  const bw = size === "lg" ? "border-2" : "border";
+  return <span className={`${dim} shrink-0 rounded-full ${bw} border-secondary-400`} aria-hidden="true" />;
+}
+
+function deployDotNode(tone: DeployTone, size: "sm" | "lg") {
+  if (tone === "none") return <OutlineDot size={size} />;
+  const anim = tone === "failed" ? "ping" : tone === "progress" ? "pulse" : "none";
+  return <StatusDot cls={TONE_BG[tone]} anim={anim} size={size} />;
+}
+
+/** List Deploy column — the indicator dot plus its label (no tooltip). */
+export function DeployIndicator({ deploy, infraState }: { deploy?: Deployment; infraState?: InfraState }) {
+  const st = deployState(deploy?.status, infraState);
+  const muted = st.tone === "none" || st.tone === "torndown";
   return (
-    <span
-      className={`size-1.5 shrink-0 rounded-full ${cls} ${anim === "pulse" ? "motion-safe:animate-pulse" : ""}`}
-      aria-hidden="true"
-    />
+    <span className="flex items-center gap-2 text-sm">
+      {deployDotNode(st.tone, "lg")}
+      <span className={`truncate ${muted ? "text-text-muted" : ""}`}>{st.tip}</span>
+    </span>
   );
 }
 
-const DEPLOY_VERB: Record<DeploymentStatus, string> = {
-  success: "Deployed",
-  failed: "Deploy failed",
-  building: "Building",
-  deploying: "Deploying",
-  pending: "Queued",
-  destroyed: "Torn down",
-  cancelled: "Deploy cancelled",
-};
-
-const DEPLOY_SHORT: Record<DeploymentStatus, string> = {
-  success: "Deployed",
-  failed: "Failed",
-  building: "Building",
-  deploying: "Deploying",
-  pending: "Queued",
-  destroyed: "Torn down",
-  cancelled: "Cancelled",
-};
-
-/**
- * Deploy status as a traffic light, keyed off the latest deploy's own status:
- *   green  = deployed (success) / live   (steady)
- *   red    = failed                      (ping — demands attention)
- *   amber  = in progress                 (pulse — work happening now)
- *   grey   = not deployed / destroyed / cancelled
- */
-function deployDot(status: DeploymentStatus | undefined, infraState: InfraState | undefined): { cls: string; anim: DotAnim } {
-  if (!status) return { cls: infraState === "live" ? "bg-success-500" : "bg-secondary-400", anim: "none" };
-  if (status === "failed") return { cls: "bg-danger-500", anim: "ping" };
-  if (status === "building" || status === "deploying" || status === "pending") return { cls: "bg-warning-500", anim: "pulse" };
-  if (status === "success") return { cls: "bg-success-500", anim: "none" };
-  return { cls: "bg-secondary-400", anim: "none" };
-}
-
-const rocket = <RocketIcon className="size-3.5" />;
-const shield = <ShieldCheckIcon className="size-3.5" />;
-
-/* ── Row variants (table) ────────────────────────────────────────────── */
-
-function SignalRow({
-  icon,
-  dot,
-  label,
-  time,
-  muted,
-}: {
-  icon: ReactNode;
-  dot: ReactNode;
-  label: string;
-  time?: string;
-  muted?: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-2 min-w-0 text-sm">
-      <span className="shrink-0 text-text-muted">{icon}</span>
-      {dot}
-      <span className={`truncate ${muted ? "text-text-muted" : "text-text"}`}>{label}</span>
-      {time && <span className="ml-auto shrink-0 text-xs text-text-muted">{time}</span>}
-    </div>
-  );
-}
-
-export function DeploySignal({ deploy, infraState }: { deploy?: Deployment; infraState?: InfraState }) {
-  const d = deployDot(deploy?.status, infraState);
-  if (!deploy) {
-    const live = infraState === "live";
-    return <SignalRow icon={rocket} dot={<Dot cls={d.cls} anim={d.anim} />} label={live ? "Live" : "Not deployed yet"} muted={!live} />;
-  }
-  return (
-    <SignalRow
-      icon={rocket}
-      dot={<Dot cls={d.cls} anim={d.anim} />}
-      label={DEPLOY_VERB[deploy.status] ?? "Deployed"}
-      time={timeAgo(deploy.updatedAt || deploy.createdAt)}
-    />
-  );
-}
+/* ── List Security column — bare severity badges (own icon + count), no shield,
+ * no scan date, each with a hover tooltip. ─────────────────────────────────── */
 
 export function SecuritySignal({ scan }: { scan?: ScanActivity }) {
-  if (!scan || scan.scanCount === 0 || (!scan.latest && !scan.latestCompleted)) {
-    return <SignalRow icon={shield} dot={<Dot cls="bg-secondary-400" />} label="Not scanned yet" muted />;
-  }
+  const muted = (text: string) => <span className="text-sm text-text-muted">{text}</span>;
+  if (!scan || scan.scanCount === 0 || (!scan.latest && !scan.latestCompleted)) return muted("Not scanned yet");
   const newest = scan.latest;
-  if (newest && newest.status === "running") {
-    return <SignalRow icon={shield} dot={<Dot cls="bg-primary-500" anim="pulse" />} label="Scanning…" />;
-  }
-  if (newest && newest.status === "pending") {
-    return <SignalRow icon={shield} dot={<Dot cls="bg-secondary-400" />} label="Scan queued" />;
-  }
+  if (newest && newest.status === "running") return muted("Scanning…");
+  if (newest && newest.status === "pending") return muted("Scan queued");
   const completed = scan.latestCompleted;
-  if (!completed && newest) {
-    const { className, label } = scanStatusDot(newest.status, newest.summary);
-    return <SignalRow icon={shield} dot={<Dot cls={className} />} label={label} time={timeAgo(newest.updatedAt || newest.createdAt)} />;
-  }
-  if (!completed) {
-    return <SignalRow icon={shield} dot={<Dot cls="bg-secondary-400" />} label="Not scanned yet" muted />;
-  }
+  if (!completed) return muted(newest ? scanStatusDot(newest.status, newest.summary).label : "Not scanned yet");
   const { errors, warnings } = completed.summary;
-  const when = timeAgo(completed.updatedAt || completed.createdAt);
+  if (errors === 0 && warnings === 0) return <SeverityBadge severity="clean" size="compact" />;
   return (
-    <div className="flex items-center gap-2 min-w-0 text-sm">
-      <span className="shrink-0 text-text-muted">{shield}</span>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-        {errors > 0 && <SeverityBadge severity="error" count={errors} size="compact" />}
-        {warnings > 0 && <SeverityBadge severity="warning" count={warnings} size="compact" />}
-        {errors === 0 && warnings === 0 && <SeverityBadge severity="clean" size="compact" />}
-      </div>
-      {when && <span className="ml-auto shrink-0 text-xs text-text-muted">{when}</span>}
+    <div className="flex flex-wrap items-center gap-1">
+      {errors > 0 && (
+        <span title={`${errors} ${errors === 1 ? "error" : "errors"}`}>
+          <SeverityBadge severity="error" count={errors} size="compact" />
+        </span>
+      )}
+      {warnings > 0 && (
+        <span title={`${warnings} ${warnings === 1 ? "warning" : "warnings"}`}>
+          <SeverityBadge severity="warning" count={warnings} size="compact" />
+        </span>
+      )}
     </div>
   );
 }
 
-/* ── Tile variants (project card, "signal tiles" layout) ─────────────────
- * Tiles stretch to equal height (grid align-items: stretch) and pin their
- * timestamp to the bottom (`mt-auto`), so the two tiles' footers line up
- * regardless of how much content each holds. */
+/* ── Card: "signal tiles" — bare text label + date on top, value below ────── */
 
-function Tile({
-  icon,
-  label,
-  footer,
-  onClick,
-  children,
-}: {
-  icon: ReactNode;
-  label: string;
-  footer?: string;
-  onClick?: () => void;
-  children: ReactNode;
-}) {
-  const cls = `flex h-full flex-col rounded-lg bg-muted/60 px-2.5 py-2${
-    onClick ? " cursor-pointer transition-colors hover:bg-muted" : ""
-  }`;
+function Tile({ label, date, onClick, children }: { label: string; date?: string; onClick?: () => void; children: ReactNode }) {
+  const cls = `flex flex-col rounded-lg bg-muted/60 px-2.5 py-2${onClick ? " cursor-pointer transition-colors hover:bg-muted" : ""}`;
+  // Label + date share the top row and must never wrap — the card grid floor
+  // (projectCardGridCls) guarantees each tile is wide enough for both.
   const body = (
     <>
-      <div className="flex items-center gap-1.5 text-xs text-text-muted">
-        <span className="shrink-0">{icon}</span>
-        {label}
+      <div className="flex items-center gap-2 text-xs text-text-muted">
+        <span className="whitespace-nowrap">{label}</span>
+        {date && <span className="ml-auto shrink-0 whitespace-nowrap">{date}</span>}
       </div>
       <div className="mt-1.5">{children}</div>
-      {footer && <div className="mt-auto pt-1.5 text-xs text-text-muted">{footer}</div>}
     </>
   );
-  // A native button so it is keyboard-operable on its own; stopPropagation keeps
-  // the card's own navigation from also firing when the tile is clicked.
   if (onClick) {
     return (
-      <button
-        type="button"
-        onClick={(e) => { e.stopPropagation(); onClick(); }}
-        className={`${cls} w-full text-left`}
-      >
+      <button type="button" onClick={(e) => { e.stopPropagation(); onClick(); }} className={`${cls} w-full text-left`}>
         {body}
       </button>
     );
@@ -187,25 +116,15 @@ function Tile({
   return <div className={cls}>{body}</div>;
 }
 
-export function DeployTile({
-  deploy,
-  infraState,
-  onClick,
-}: {
-  deploy?: Deployment;
-  infraState?: InfraState;
-  onClick?: () => void;
-}) {
-  const live = infraState === "live";
-  const label = deploy ? DEPLOY_SHORT[deploy.status] ?? "Deployed" : live ? "Live" : "Not deployed";
-  const settled = Boolean(deploy) || live;
-  const d = deployDot(deploy?.status, infraState);
+export function DeployTile({ deploy, infraState, onClick }: { deploy?: Deployment; infraState?: InfraState; onClick?: () => void }) {
+  const st = deployState(deploy?.status, infraState);
+  const muted = st.tone === "none" || st.tone === "torndown";
   const when = deploy ? timeAgo(deploy.updatedAt || deploy.createdAt) : undefined;
   return (
-    <Tile icon={rocket} label="Deploy" footer={when} onClick={onClick}>
+    <Tile label="Deploy" date={when} onClick={onClick}>
       <div className="flex items-center gap-1.5">
-        <Dot cls={d.cls} anim={d.anim} />
-        <span className={`truncate text-sm font-medium ${settled ? "" : "text-text-muted"}`}>{label}</span>
+        {deployDotNode(st.tone, "sm")}
+        <span className={`truncate text-sm font-medium ${muted ? "text-text-muted" : ""}`}>{st.label}</span>
       </div>
     </Tile>
   );
@@ -214,66 +133,42 @@ export function DeployTile({
 export function SecurityTile({ scan, onClick }: { scan?: ScanActivity; onClick?: () => void }) {
   if (!scan || scan.scanCount === 0 || (!scan.latest && !scan.latestCompleted)) {
     return (
-      <Tile icon={shield} label="Security" onClick={onClick}>
-        <div className="flex items-center gap-1.5">
-          <Dot cls="bg-secondary-400" />
-          <span className="text-sm text-text-muted">Not scanned</span>
-        </div>
+      <Tile label="Security" onClick={onClick}>
+        <span className="text-sm text-text-muted">Not scanned</span>
       </Tile>
     );
   }
   const newest = scan.latest;
   if (newest && newest.status === "running") {
     return (
-      <Tile icon={shield} label="Security" onClick={onClick}>
-        <div className="flex items-center gap-1.5">
-          <Dot cls="bg-primary-500" anim="pulse" />
-          <span className="text-sm font-medium">Scanning…</span>
-        </div>
+      <Tile label="Security" onClick={onClick}>
+        <span className="text-sm font-medium">Scanning…</span>
       </Tile>
     );
   }
   const completed = scan.latestCompleted;
   if (!completed) {
-    const dot = newest ? scanStatusDot(newest.status, newest.summary) : { className: "bg-secondary-400", label: "Pending" };
+    const label = newest ? scanStatusDot(newest.status, newest.summary).label : "Pending";
     return (
-      <Tile icon={shield} label="Security" onClick={onClick}>
-        <div className="flex items-center gap-1.5">
-          <Dot cls={dot.className} />
-          <span className="text-sm text-text-muted">{dot.label}</span>
-        </div>
+      <Tile label="Security" onClick={onClick}>
+        <span className="text-sm text-text-muted">{label}</span>
       </Tile>
     );
   }
   const { errors, warnings } = completed.summary;
   const when = timeAgo(completed.updatedAt || completed.createdAt);
-  if (errors === 0 && warnings === 0) {
-    return (
-      <Tile icon={shield} label="Security" footer={when} onClick={onClick}>
-        <div className="flex items-center gap-1.5">
-          <Dot cls="bg-success-500" />
-          <span className="text-sm font-medium text-success-ink">Clean</span>
-        </div>
-      </Tile>
-    );
-  }
-  const sevCls = scanFindingSeverityDotClass({ errors, warnings });
-  const lines = [
-    errors > 0 && { cls: "text-danger-ink", n: errors, word: errors === 1 ? "error" : "errors" },
-    warnings > 0 && { cls: "text-warning-ink", n: warnings, word: warnings === 1 ? "warning" : "warnings" },
-  ].filter(Boolean) as { cls: string; n: number; word: string }[];
   return (
-    <Tile icon={shield} label="Security" footer={when} onClick={onClick}>
-      <div className="flex flex-col gap-0.5 text-sm">
-        {lines.map((l, i) => (
-          <div key={l.word} className="flex items-center gap-1.5">
-            {i === 0 ? <Dot cls={sevCls} /> : <span className="size-1.5 shrink-0" aria-hidden="true" />}
-            <span className={`font-semibold ${l.cls}`}>
-              {l.n} <span className="font-normal text-text-muted">{l.word}</span>
-            </span>
-          </div>
-        ))}
-      </div>
+    <Tile label="Security" date={when} onClick={onClick}>
+      {errors === 0 && warnings === 0 ? (
+        <span className="text-sm font-medium text-success-ink">Clean</span>
+      ) : errors > 0 ? (
+        <div className="flex items-baseline gap-1">
+          <span className="text-lg font-bold leading-none text-danger-ink">{errors}</span>
+          {warnings > 0 && <span className="text-xs font-medium text-warning-ink">+{warnings}</span>}
+        </div>
+      ) : (
+        <span className="text-lg font-bold leading-none text-warning-ink">{warnings}</span>
+      )}
     </Tile>
   );
 }
