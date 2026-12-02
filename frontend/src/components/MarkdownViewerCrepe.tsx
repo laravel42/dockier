@@ -24,29 +24,38 @@ import { Milkdown, MilkdownProvider, useEditor } from "@milkdown/react";
    render-blocking entry stylesheet. */
 import "@milkdown/crepe/theme/common/style.css";
 import "./markdown-viewer.css";
+import { htmlImagesToMarkdown } from "@/utils/markdownHtmlImages";
 
 interface Props {
   markdown: string;
   className?: string;
+  /** Rewrite each image src before it is fetched (repo-relative README paths). */
+  resolveImageUrl?: (url: string) => string;
 }
 
 /** Drop leading blank lines so Crepe doesn't emit an empty first <p>. */
 function normalizeMarkdown(markdown: string): string {
-  return markdown.replace(/^\s+/, "");
+  return htmlImagesToMarkdown(markdown.replace(/^\s+/, ""));
 }
 
 /**
  * Read-only Milkdown (Crepe) surface for rendering markdown as WYSIWYG prose.
  * Remounts when `markdown` changes so the editor always mirrors the source.
  */
-function MilkdownReadonly({ markdown }: { markdown: string }) {
+function MilkdownReadonly({
+  markdown,
+  resolveImageUrl,
+}: {
+  markdown: string;
+  resolveImageUrl?: (url: string) => string;
+}) {
   useEditor((root) => {
     // Added, not disabled: toolbar, top bar, block edit, placeholder, AI and
     // latex are simply absent, so their code never enters the bundle.
     const crepe = new CrepeBuilder({ root, defaultValue: markdown });
     crepe.addFeature(codeMirror, { languages });
     crepe.addFeature(cursor);
-    crepe.addFeature(imageBlock);
+    crepe.addFeature(imageBlock, { proxyDomURL: resolveImageUrl });
     crepe.addFeature(linkTooltip);
     crepe.addFeature(listItem);
     crepe.addFeature(table);
@@ -57,7 +66,11 @@ function MilkdownReadonly({ markdown }: { markdown: string }) {
   return <Milkdown />;
 }
 
-export default function MarkdownViewerCrepe({ markdown, className = "" }: Props) {
+export default function MarkdownViewerCrepe({
+  markdown,
+  className = "",
+  resolveImageUrl,
+}: Props) {
   const source = normalizeMarkdown(markdown);
 
   return (
@@ -67,7 +80,7 @@ export default function MarkdownViewerCrepe({ markdown, className = "" }: Props)
         lightweight "replace markdown" path that avoids a full recreate.
       */}
       <MilkdownProvider key={source}>
-        <MilkdownReadonly markdown={source} />
+        <MilkdownReadonly markdown={source} resolveImageUrl={resolveImageUrl} />
       </MilkdownProvider>
     </div>
   );

@@ -5,6 +5,8 @@ import Spinner from "./Spinner";
 interface Props {
   markdown: string;
   className?: string;
+  /** Rewrite each image src before it is fetched (repo-relative README paths). */
+  resolveImageUrl?: (url: string) => string;
 }
 
 /**
@@ -15,7 +17,11 @@ interface Props {
  */
 const MarkdownViewerCrepe = lazy(() => import("./MarkdownViewerCrepe"));
 
-export default function MarkdownViewer({ markdown, className = "" }: Props) {
+export default function MarkdownViewer({
+  markdown,
+  className = "",
+  resolveImageUrl,
+}: Props) {
   return (
     <ErrorBoundary title="Couldn't load the markdown viewer">
       <Suspense
@@ -25,7 +31,11 @@ export default function MarkdownViewer({ markdown, className = "" }: Props) {
           </div>
         }
       >
-        <MarkdownViewerCrepe markdown={markdown} className={className} />
+        <MarkdownViewerCrepe
+          markdown={markdown}
+          className={className}
+          resolveImageUrl={resolveImageUrl}
+        />
       </Suspense>
     </ErrorBoundary>
   );

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Project } from "@/types";
 import { gitApi } from "@/services/git";
 import { parseOwnerRepo } from "@/utils/parseOwnerRepo";
+import { makeRepoImageResolver } from "@/utils/repoAssetUrl";
 import {
   getOverviewCacheKey,
   getCachedOverview,
@@ -159,7 +160,10 @@ export default function OverviewEditor({
         ref={overviewRef}
         className={`overview-editor min-h-0 flex-1 ${overflowCls}`}
       >
-        <MarkdownViewer markdown={markdown} />
+        <MarkdownViewer
+          markdown={markdown}
+          resolveImageUrl={makeRepoImageResolver(project.repository, project.branch)}
+        />
       </div>
     </div>
   );

@@ -89,6 +89,12 @@
   width: auto !important;
 }
 
+/* Inline images (badge rows, and HTML <img> converted to markdown) carry no
+   size constraint of their own — cap them so a hero image can't overflow. */
+.milkdown-viewer .milkdown .milkdown-image-inline img {
+  max-width: 100%;
+  height: auto;
+}
 /* In the viewer, hide editing chrome (resize handle, caption operation) */
 .milkdown-viewer .milkdown .milkdown-image-block .image-resize-handle,
 .milkdown-viewer .milkdown .milkdown-image-block .operation {
