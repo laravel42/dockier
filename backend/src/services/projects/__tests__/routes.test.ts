@@ -144,6 +144,28 @@ describe("POST /projects", () => {
       branch: "main",
     });
   });
+
+  it("passes settings through to createProject", async () => {
+    setupPermissionMocks(mockFrom, { permissions: [PERMISSIONS.PROJECT_CREATE] });
+    mockCreateProject.mockResolvedValue(MOCK_PROJECT);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/projects",
+      headers: { authorization: authHeader() },
+      payload: {
+        name: "my-app",
+        repository: "acme/my-app",
+        branch: "main",
+        settings: { deployScript: "php artisan migrate --force" },
+      },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(mockCreateProject.mock.calls[0][0]).toMatchObject({
+      settings: { deployScript: "php artisan migrate --force" },
+    });
+  });
 });
 
 describe("GET /projects/:projectId", () => {

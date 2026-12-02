@@ -62,6 +62,7 @@ export async function registerProjectsRoutes(app: FastifyInstance) {
           sourceType: z.string().optional(),
           template: z.string().optional(),
           config: projectConfigSchema.optional(),
+          settings: projectSettingsSchema.optional(),
         }),
         response: { 200: projectSchema },
       },
