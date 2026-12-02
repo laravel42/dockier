@@ -236,6 +236,8 @@ export interface CreateDeploymentParams {
   startCommand?: string;
   /** Request ID for end-to-end log correlation. */
   correlationId?: string;
+  /** What started this deploy — recorded on the row (migration 0097). */
+  trigger?: "manual" | "push" | "hook";
 }
 
 /**
@@ -269,6 +271,7 @@ export async function createAndEnqueueDeployment(params: CreateDeploymentParams)
     region,
     startCommand,
     correlationId,
+    trigger,
   } = params;
 
   // Validate ownership of every id in the body. Provider was the only one checked:
@@ -332,6 +335,7 @@ export async function createAndEnqueueDeployment(params: CreateDeploymentParams)
       skipPipeline,
       useRepoDockerfile,
       services,
+      trigger,
     },
     providerRow,
   );

@@ -287,6 +287,7 @@ describe("POST /deploy/deployments", () => {
       commitHash: "",
       dockerImage: "",
       deployStrategy: "managed",
+      triggeredBy: "manual",
       createdAt: "2025-01-01T00:00:00Z",
       updatedAt: "2025-01-01T00:00:00Z",
     };
@@ -331,6 +332,7 @@ describe("POST /deploy/deployments", () => {
       commitHash: "",
       dockerImage: "",
       deployStrategy: "managed",
+      triggeredBy: "manual",
       createdAt: "2025-01-01T00:00:00Z",
       updatedAt: "2025-01-01T00:00:00Z",
     };
@@ -396,6 +398,7 @@ describe("GET /deploy/deployments", () => {
         commitHash: "",
         dockerImage: "",
         deployStrategy: "managed",
+        triggeredBy: "manual",
         createdAt: "2025-01-01T00:00:00Z",
         updatedAt: "2025-01-01T00:00:00Z",
       },
@@ -481,6 +484,7 @@ describe("GET /deploy/deployments/:deploymentId", () => {
       commitHash: "",
       dockerImage: "",
       deployStrategy: "managed",
+      triggeredBy: "manual",
       createdAt: "2025-01-01T00:00:00Z",
       updatedAt: "2025-01-01T00:00:00Z",
     });

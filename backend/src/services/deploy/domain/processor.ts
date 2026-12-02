@@ -41,6 +41,8 @@ type CreateDeploymentInput = {
     summary?: string;
     envVars?: string[];
   };
+  /** What started this deploy. Defaults to "manual" (see migration 0097). */
+  trigger?: "manual" | "push" | "hook";
 };
 
 type ProviderSummary = {
@@ -190,6 +192,7 @@ export async function createDeploymentRecord(input: CreateDeploymentInput, provi
     commit_hash: "",
     docker_image: "",
     infra: {},
+    triggered_by: input.trigger ?? "manual",
     created_at: createdAt,
     updated_at: createdAt,
   };

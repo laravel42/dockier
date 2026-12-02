@@ -21,6 +21,7 @@ export type {
   Deployment,
   DeploymentStatus,
   DeployStrategy,
+  DeployTrigger,
 } from "./deployment.js";
 
 export type { Provider } from "./provider.js";

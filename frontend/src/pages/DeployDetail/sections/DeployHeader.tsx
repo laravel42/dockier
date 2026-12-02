@@ -48,6 +48,13 @@ export default function DeployHeader({
               </button>
             )}
             <span className={`${typeCaption} min-w-0 break-all font-mono`}>{deploy.repo}</span>
+            {/* Where it came from. Until migration 0097 nothing recorded this, so a
+                deploy a git push started looked identical to one somebody clicked. */}
+            {deploy.triggeredBy && deploy.triggeredBy !== "manual" && (
+              <span className={typeCaption}>
+                {deploy.triggeredBy === "push" ? "Triggered by a git push" : "Triggered by a deploy hook"}
+              </span>
+            )}
           </div>
         </div>
       </div>

@@ -609,6 +609,8 @@ function ActivityDetailModal({
     security_rule_user_removed: "Basic Auth user removed",
     redirect_added: "Redirect added",
     redirect_removed: "Redirect removed",
+    push_ignored: "Push received, no deploy",
+    settings_updated: "Settings updated",
   };
 
   const subtitle = EVENT_DESCRIPTIONS[entry.eventType] ?? entry.description;

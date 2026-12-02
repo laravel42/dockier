@@ -7,19 +7,28 @@
  */
 
 import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { selectAllRows } from "../../../shared/supabase/query.js";
 import { logger } from "../../../shared/logger.js";
+import { parseRepositoryRef } from "../../git-integration/domain/repo-ref.js";
+import type { GitPushEvent } from "./push-delivery.js";
 import { createAndEnqueueDeployment } from "./deployments.js";
 import { toDeployStrategy } from "../types.js";
 
-export interface GitPushEvent {
-  /** Full repo identifier (e.g., "owner/repo") */
-  repository: string;
-  /** Branch that was pushed to (e.g., "main") */
-  branch: string;
-  /** Commit SHA of the head after push */
-  commitSha?: string;
-  /** Git provider: github, gitlab, bitbucket */
-  provider?: string;
+export type { GitPushEvent } from "./push-delivery.js";
+
+
+/**
+ * `owner/repo`, lowercased, from any of the forms a repository is written in:
+ * the webhook's `owner/repo`, a provider web URL, a URL with `.git`, or an SSH
+ * remote. Null when the string names no repository.
+ *
+ * Lowercased because GitHub and GitLab treat the path case-insensitively while
+ * a stored URL keeps whatever case it was created with.
+ */
+function repoRefKey(repository: string | null | undefined): string | null {
+  if (!repository) return null;
+  const ref = parseRepositoryRef(repository);
+  return ref ? `${ref.owner}/${ref.repo}`.toLowerCase() : null;
 }
 
 /**
@@ -34,26 +43,46 @@ export interface GitPushEvent {
 export async function handleGitPushEvent(event: GitPushEvent): Promise<{ triggered: number }> {
   const { repository, branch } = event;
 
-  // Find projects that match this repo + branch and have pushToDeploy enabled
-  const { data: projects, error: projectsError } = await supabaseAdmin
-    .from("projects")
-    .select("id, organization_id, repository, branch, connection_id, settings")
-    .eq("repository", repository)
-    .eq("branch", branch);
+  const pushedRef = repoRefKey(repository);
+  if (!pushedRef) {
+    logger.debug({ repository }, "[push-to-deploy] Could not read owner/repo from the push event — ignoring");
+    return { triggered: 0 };
+  }
+
+  // Narrowed on branch only, then matched on a normalized owner/repo in Node.
+  // A webhook names the repository as `owner/repo`, while `projects.repository`
+  // holds whatever the project was created with — the provider's web URL for
+  // every project created from the repo picker, since the form submits
+  // `repo.url`. The `.eq("repository", …)` this replaces compared the two as
+  // raw strings, so it never matched and the endpoint answered
+  // `{ success: true, triggered: 0 }` for every push.
+  //
+  // Trade-off: this reads the projects on that branch across tenants instead of
+  // one indexed lookup. It runs once per push event and the set is small; an
+  // owner/repo column (written on create, backfilled) is the upgrade if the
+  // projects table ever makes this read expensive.
+  const { data: projects, error: projectsError } = await selectAllRows(() =>
+    supabaseAdmin
+      .from("projects")
+      .select("id, organization_id, repository, branch, connection_id, settings")
+      .eq("branch", branch)
+      .order("id", { ascending: true }),
+  );
 
   if (projectsError) {
     logger.error({ err: projectsError, repository, branch }, "[push-to-deploy] Failed to query projects");
     return { triggered: 0 };
   }
 
-  if (!projects || projects.length === 0) {
+  if (projects.length === 0) {
     logger.debug({ repository, branch }, "[push-to-deploy] No matching projects found");
     return { triggered: 0 };
   }
 
-  // Filter to projects with pushToDeploy enabled in settings
+  // Filter to projects on the same repository with pushToDeploy enabled.
   const eligibleProjects = projects.filter((p) => {
     if (!p.organization_id) return false;
+    if (repoRefKey(p.repository) !== pushedRef) return false;
     const settings = p.settings as Record<string, unknown> | null;
     return settings?.pushToDeploy === true;
   });
@@ -67,7 +96,7 @@ export async function handleGitPushEvent(event: GitPushEvent): Promise<{ trigger
 
   for (const project of eligibleProjects) {
     try {
-      if (await triggerDeployForProject(project, event)) triggered++;
+      if (await triggerDeployForProject(project, event, "push")) triggered++;
     } catch (err) {
       logger.error(
         { err, projectId: project.id, repository, branch },
@@ -87,6 +116,8 @@ export async function handleGitPushEvent(event: GitPushEvent): Promise<{ trigger
 export async function triggerDeployForProject(
   project: { id: string; organization_id: string | null; connection_id: string; repository: string; branch: string },
   event: GitPushEvent,
+  /** "hook" when the call carried no push payload (a curl or CI job). */
+  trigger: "push" | "hook" = "push",
 ): Promise<boolean> {
   if (!project.organization_id) {
     logger.warn({ projectId: project.id }, "[push-to-deploy] Project has no organization — skipping");
@@ -127,6 +158,7 @@ export async function triggerDeployForProject(
     // pushes stay on the static path instead of silently reverting to a VPS.
     deployStrategy: toDeployStrategy(lastDeploy.deploy_strategy),
     correlationId: `push-to-deploy:${event.commitSha ?? "unknown"}`,
+    trigger,
   });
 
   logger.info(

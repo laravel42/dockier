@@ -407,6 +407,8 @@ export type Database = {
           deploy_strategy: string;
           build_method: string | null;
           infra: Record<string, unknown>;
+          /** What started it: 'manual' | 'push' | 'hook' (migration 0097). */
+          triggered_by: string;
           created_at: string;
           updated_at: string;
         };

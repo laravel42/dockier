@@ -24,6 +24,8 @@ export const deploymentSchema = z.object({
   commitHash: z.string(),
   dockerImage: z.string(),
   deployStrategy: z.string(),
+  /** 'manual' | 'push' | 'hook'. Open string: a new source must not break the response. */
+  triggeredBy: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

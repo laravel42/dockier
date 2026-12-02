@@ -25,7 +25,11 @@ export const rawBodyPlugin = fp(async (app: FastifyInstance) => {
   app.addHook("preParsing", async (request: FastifyRequest, _reply, payload) => {
     // Only buffer the raw body when a webhook signature is present.
     // This keeps memory usage flat for the 99% of requests that don't need it.
-    if (!request.headers["x-webhook-signature"]) {
+    // `x-hub-signature-256` is GitHub's own header: a deploy hook Dockier
+    // registered on the provider is verified against it (see
+    // `verifyProviderSignature`), and that HMAC is over the bytes as received.
+    // GitLab sends the secret in plain in `x-gitlab-token` and needs no body.
+    if (!request.headers["x-webhook-signature"] && !request.headers["x-hub-signature-256"]) {
       return payload;
     }
 

@@ -15,6 +15,12 @@ export type DeploymentStatus =
 
 export type DeployStrategy = "vps" | "managed" | "static";
 
+/**
+ * What started a deployment. Stored on `deployments.triggered_by`; an unknown
+ * value from an older row reads as "manual".
+ */
+export type DeployTrigger = "manual" | "push" | "hook";
+
 export interface Deployment {
   id: string;
   providerId: string;
@@ -28,6 +34,8 @@ export interface Deployment {
   commitHash: string;
   dockerImage: string;
   deployStrategy: DeployStrategy;
+  /** What started it: "manual" (UI/API), "push" (git push), "hook" (deploy hook call). */
+  triggeredBy?: DeployTrigger;
   createdAt: string;
   updatedAt?: string;
 }

@@ -1,8 +1,10 @@
 import { useState } from "react";
-import { projectsApi } from "@/services/projects";
+import { projectsApi, type PushToDeploySetup } from "@/services/projects";
 import type { Project } from "@/types";
 import { useSaveAction } from "@/hooks/useSaveAction";
 import { useOptimisticToggle } from "@/hooks/useOptimisticToggle";
+import { useAsyncData } from "@/hooks/useAsyncData";
+import { useToast } from "@/context/useToast";
 import Button from "@/components/ui/Button";
 import CodeEditor from "@/components/CodeEditor";
 import { getDefaultDeployScript } from "@/config/frameworks";
@@ -18,13 +20,42 @@ interface Props {
 }
 
 export default function DeploymentsSection({ project, canManage, onProjectUpdate }: Props) {
+  const toast = useToast();
+
+  // Enabling push-to-deploy registers a webhook on the git provider, so the
+  // state comes from its own endpoint rather than from `project.settings`:
+  // only the backend knows whether registration succeeded and which URL (if
+  // any) the user still has to paste in.
+  const { data: pushSetup, setData: setPushSetup } = useAsyncData<PushToDeploySetup>(
+    () => projectsApi.getPushToDeploy(project.id),
+    [project.id],
+    { enabled: canManage },
+  );
+
   const [pushToDeploy, togglePushToDeploy] = useOptimisticToggle(
-    (project.settings?.pushToDeploy as boolean) ?? false,
+    pushSetup?.pushToDeploy ?? ((project.settings?.pushToDeploy as boolean) ?? false),
     async (enabled) => {
-      const updated = await projectsApi.update(project.id, { settings: { pushToDeploy: enabled } });
-      onProjectUpdate?.(updated);
+      if (enabled) {
+        setPushSetup(await projectsApi.enablePushToDeploy(project.id));
+      } else {
+        const result = await projectsApi.disablePushToDeploy(project.id);
+        if (!result.removedWebhook && result.reason) {
+          toast.info(`Push-to-deploy is off. The provider webhook could not be removed: ${result.reason}`);
+        }
+        setPushSetup(await projectsApi.getPushToDeploy(project.id));
+      }
+      // The toggle also lives on project.settings, which other views read.
+      onProjectUpdate?.(await projectsApi.get(project.id));
     },
     { errorFallback: "Failed to update push-to-deploy setting" },
+  );
+
+  const { saving: rotating, save: rotateHook } = useSaveAction(
+    async () => {
+      setPushSetup(await projectsApi.enablePushToDeploy(project.id, true));
+      toast.success("A new deploy hook URL has been issued. The previous one no longer works.");
+    },
+    { errorFallback: "Failed to rotate the deploy hook" },
   );
   const [deployScript, setDeployScript] = useState(
     project.settings?.deployScript as string ?? getDefaultDeployScript(project.platform ?? "other"),
@@ -42,11 +73,21 @@ export default function DeploymentsSection({ project, canManage, onProjectUpdate
   );
 
   const apiBase = import.meta.env.VITE_API_BASE || window.location.origin;
-  // The stored random token when the project has one. The id prefix is only what the backend still
-  // accepts for hook URLs handed out before tokens existed, and anyone can derive it from the id.
+  /**
+   * The backend returns an absolute URL when it knows its own public address
+   * (`API_PUBLIC_URL`) and a bare path otherwise. Only the absolute form is
+   * reachable by a provider — prefixing a path with this browser's API base is
+   * for local development, where it yields a URL that curl can call.
+   */
+  const displayHookUrl = (url: string) => (url.startsWith("/") ? `${apiBase}${url}` : url);
+  // Fallback for a viewer without project:manage, who cannot read the token.
   const storedHookToken = project.settings?.deployHookToken;
   const hookToken = typeof storedHookToken === "string" && storedHookToken ? storedHookToken : project.id.slice(0, 8);
-  const deployHookUrl = `${apiBase}/projects/${project.id}/deploy/hook?token=${encodeURIComponent(hookToken)}`;
+  const deployHookUrl = pushSetup
+    ? displayHookUrl(pushSetup.hookUrl)
+    : `${apiBase}/projects/${project.id}/deploy/hook?token=${encodeURIComponent(hookToken)}`;
+  const registration = pushSetup?.registration;
+  const autoRegistered = registration?.status === "registered";
 
   // Health checks
   const [healthCheckEnabled, toggleHealthCheck] = useOptimisticToggle(
@@ -81,18 +122,50 @@ export default function DeploymentsSection({ project, canManage, onProjectUpdate
 
       {/* Push to deploy */}
       <SettingsCard>
-        <SettingsRow label="Push to deploy" description="Automatically trigger a new deployment when changes are pushed to the environment's Git branch.">
+        <SettingsRow
+          label="Push to deploy"
+          description={`Deploy the ${project.branch || "main"} branch whenever it is pushed. Dockier adds the webhook to your repository; pushes to other branches and tags are ignored.`}
+          border={pushToDeploy}
+        >
           <ToggleSwitch checked={pushToDeploy} onChange={togglePushToDeploy} disabled={!canManage} />
         </SettingsRow>
         {pushToDeploy && (
-          <div className="border-t border-border px-4 py-3">
-            <p className="text-xs text-text-muted mb-1">Deploy Hook URL</p>
-            <code className="text-xs text-text-muted font-mono break-all select-all bg-secondary-50 px-2 py-1 rounded border border-border">
-              {deployHookUrl}
-            </code>
-            <p className="text-xs text-text-muted mt-1.5">
-              Add this URL as a webhook in your Git provider, or use the HMAC-signed endpoint at <code className="text-xs">/deploy/webhook/git-push</code> for production setups.
-            </p>
+          <div className="border-t border-border px-4 py-3 space-y-3">
+            {pushSetup && !pushSetup.canDeploy && (
+              <p className="text-xs text-warning-500">
+                This project has no deployment yet. A push will be received but cannot deploy until you
+                deploy once from the Deploy tab — the push reuses that deployment's configuration.
+              </p>
+            )}
+
+            {autoRegistered ? (
+              <p className="text-xs text-text-muted">
+                Webhook registered on{" "}
+                <span className="text-text">{registration?.provider === "github" ? "GitHub" : "GitLab"}</span>.
+                Nothing else to configure; turning this off removes it again.
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-text-muted">
+                  {registration?.reason
+                    ? `Dockier could not add the webhook for you (${registration.reason}). Add this URL in your Git provider instead:`
+                    : "Add this URL as a push webhook in your Git provider:"}
+                </p>
+                <code className="block text-xs text-text-muted font-mono break-all select-all bg-secondary-50 px-2 py-1 rounded border border-border">
+                  {deployHookUrl}
+                </code>
+                <p className="text-xs text-text-muted">
+                  On GitHub, set the content type to <code className="text-xs">application/json</code> and send
+                  the push event only. The URL contains a secret — treat it like a password.
+                </p>
+              </>
+            )}
+
+            {canManage && (
+              <Button variant="ghost" size="sm" onClick={() => void rotateHook()} loading={rotating}>
+                {autoRegistered ? "Re-register webhook" : "Issue a new URL"}
+              </Button>
+            )}
           </div>
         )}
       </SettingsCard>
@@ -137,7 +210,9 @@ export default function DeploymentsSection({ project, canManage, onProjectUpdate
         <div className="mb-3">
           <p className="text-sm font-semibold text-text">Deploy hook</p>
           <p className="text-xs text-text-muted mt-0.5">
-            To deploy your app using a CI service, simply configure it to make a GET or POST request to the URL below after code commits or successful tests.
+            To deploy from a CI service, have it POST to the URL below. It carries its own token, so it
+            works whether or not push-to-deploy is on, and a call with no push payload deploys the
+            project's configured branch.
           </p>
         </div>
         <CopyableField value={deployHookUrl} />

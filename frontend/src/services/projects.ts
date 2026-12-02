@@ -44,4 +44,40 @@ export const projectsApi = {
       message: string;
       perStack: Array<{ stackName: string; success: boolean; message: string; errors: string[] }>;
     }>(`/projects/${projectId}/infrastructure/teardown`, { method: "POST", timeout: 10 * 60_000 }),
+
+  /**
+   * Push-to-deploy setup. Not a plain settings write: enabling registers a
+   * webhook on the git provider, so the response reports whether that worked
+   * and which URL the user still has to add by hand when it did not.
+   */
+  getPushToDeploy: (projectId: string) =>
+    request<PushToDeploySetup>(`/projects/${projectId}/deploy/push-to-deploy`),
+  enablePushToDeploy: (projectId: string, rotate = false) =>
+    request<PushToDeploySetup>(`/projects/${projectId}/deploy/push-to-deploy`, {
+      method: "POST",
+      body: JSON.stringify({ rotate }),
+      // Registering a hook is a round-trip to GitHub/GitLab.
+      timeout: 60_000,
+    }),
+  disablePushToDeploy: (projectId: string) =>
+    request<{ pushToDeploy: false; removedWebhook: boolean; reason?: string }>(
+      `/projects/${projectId}/deploy/push-to-deploy`,
+      { method: "DELETE", timeout: 60_000 },
+    ),
 };
+
+export interface PushToDeploySetup {
+  pushToDeploy: boolean;
+  /**
+   * Absolute when the backend knows its public URL (`API_PUBLIC_URL`), a bare
+   * path otherwise — see `displayHookUrl` in the Deploy settings section.
+   */
+  hookUrl: string;
+  registration: {
+    status: "registered" | "manual" | "unsupported" | "failed";
+    provider?: string;
+    reason?: string;
+  };
+  /** False when the project has never deployed, so a push would do nothing yet. */
+  canDeploy: boolean;
+}

@@ -26,6 +26,7 @@ import {
 import { teardownProjectInfrastructure } from "../deploy/domain/lifecycle/project-teardown.js";
 import { registerTagRoutes } from "./routes/tags.js";
 import { registerEnvRoutes } from "./routes/env.js";
+import { registerPushToDeployRoutes } from "./routes/push-to-deploy.js";
 import { registerWpConfigRoutes } from "./routes/wp-config.js";
 
 /**
@@ -36,8 +37,12 @@ function hideHookTokenFromViewers<T extends { settings: Record<string, unknown> 
   project: T,
   canManage: boolean,
 ): T {
-  if (canManage || !("deployHookToken" in project.settings)) return project;
-  const { deployHookToken: _hidden, ...settings } = project.settings;
+  // `deployHook` holds the provider hook id and the (encrypted) signing secret
+  // of the registered webhook — same class of value as the token, so same gate.
+  const secretKeys = ["deployHookToken", "deployHook"] as const;
+  if (canManage || !secretKeys.some((key) => key in project.settings)) return project;
+  const settings = { ...project.settings };
+  for (const key of secretKeys) delete settings[key];
   return { ...project, settings };
 }
 
@@ -223,5 +228,6 @@ export async function registerProjectsRoutes(app: FastifyInstance) {
 
   await registerTagRoutes(app);
   await registerEnvRoutes(app);
+  await registerPushToDeployRoutes(app);
   await registerWpConfigRoutes(app);
 }

@@ -514,3 +514,52 @@ export async function closeIssue(
   assertOk(res, `closeIssue ${owner}/${repo}#${issueNumber}`);
 }
 
+
+// ─── Push webhooks ─────────────────────────────────────────────────
+
+/**
+ * Register a push webhook on a repository.
+ *
+ * `content_type: "json"` on purpose: GitHub's own default is
+ * `x-www-form-urlencoded`, which the deploy hook now parses but JSON keeps the
+ * delivery (and its HMAC) in the simplest form. `secret` makes GitHub sign each
+ * delivery with `X-Hub-Signature-256`, which is what lets the hook URL carry no
+ * token at all.
+ *
+ * Needs admin rights on the repository (`admin:repo_hook` for a PAT); a token
+ * without them gets a 403, which `assertOk` surfaces with GitHub's own message.
+ */
+export async function createPushWebhook(
+  connection: ConnectionLike,
+  params: { owner: string; repo: string; url: string; secret: string },
+): Promise<{ hookId: string }> {
+  const res = await guardedFetch(
+    `${getBaseUrl(connection)}/repos/${urlSeg(params.owner)}/${urlSeg(params.repo)}/hooks`,
+    {
+      method: "POST",
+      headers: { ...getHeaders(connection), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "web",
+        active: true,
+        events: ["push"],
+        config: { url: params.url, content_type: "json", secret: params.secret, insecure_ssl: "0" },
+      }),
+    },
+  );
+  assertOk(res, `createPushWebhook ${params.owner}/${params.repo}`);
+  const data = (await res.json()) as { id?: number };
+  return { hookId: String(data.id ?? "") };
+}
+
+/** Delete a webhook. A 404 is success: the hook is already gone. */
+export async function deletePushWebhook(
+  connection: ConnectionLike,
+  params: { owner: string; repo: string; hookId: string },
+): Promise<void> {
+  const res = await guardedFetch(
+    `${getBaseUrl(connection)}/repos/${urlSeg(params.owner)}/${urlSeg(params.repo)}/hooks/${urlSeg(params.hookId)}`,
+    { method: "DELETE", headers: getHeaders(connection) },
+  );
+  if (res.status === 404) return;
+  assertOk(res, `deletePushWebhook ${params.owner}/${params.repo}`);
+}

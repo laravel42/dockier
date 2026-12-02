@@ -14,16 +14,44 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { requireWebhookSignature } from "../../../shared/http/security.js";
 import { rateLimit } from "../../../shared/http/rate-limit.js";
-import { handleGitPushEvent, triggerDeployForProject, type GitPushEvent } from "../domain/push-to-deploy.js";
+import { handleGitPushEvent, triggerDeployForProject } from "../domain/push-to-deploy.js";
+import { classifyPushDelivery, parseGitPushEvent } from "../domain/push-delivery.js";
 import {
   getProjectForDeployHook,
+  readStoredDeployHook,
   readStoredDeployHookToken,
   verifyDeployHookToken,
+  verifyProviderSignature,
 } from "../domain/deploy-hook.js";
 import { logger } from "../../../shared/logger.js";
+import { safeRecordActivity } from "../../../shared/service-clients/activity.js";
 
 export async function registerGitPushWebhookRoutes(app: FastifyInstance) {
-  const typed = app.withTypeProvider<ZodTypeProvider>();
+  // Encapsulated so the form-urlencoded parser below applies to these two
+  // webhook routes only, and not to every JSON API route in the app.
+  await app.register(async (scope) => {
+  const typed = scope.withTypeProvider<ZodTypeProvider>();
+
+  /**
+   * GitHub's webhook form defaults to `application/x-www-form-urlencoded`, with
+   * the JSON in a `payload` field. Fastify ships parsers for JSON and text
+   * only, so that default answered 415 before reaching the handler — a red
+   * delivery in GitHub and nothing at all in Dockier. Accept it here rather
+   * than relying on the user picking "application/json".
+   */
+  scope.addContentTypeParser(
+    "application/x-www-form-urlencoded",
+    { parseAs: "string", bodyLimit: scope.initialConfig.bodyLimit },
+    (_request, body, done) => {
+      try {
+        const params = new URLSearchParams(body as string);
+        const payload = params.get("payload");
+        done(null, payload ? JSON.parse(payload) : Object.fromEntries(params));
+      } catch (err) {
+        done(err as Error, undefined);
+      }
+    },
+  );
 
   /**
    * GitHub-style push webhook.
@@ -78,7 +106,9 @@ export async function registerGitPushWebhookRoutes(app: FastifyInstance) {
         tags: ["deploy"],
         summary: "Trigger deploy via project-specific hook URL",
         params: z.object({ projectId: z.uuid() }),
-        querystring: z.object({ token: z.string().min(1) }),
+        // Optional: an auto-registered provider hook authenticates by
+        // signature instead, so its URL carries no token.
+        querystring: z.object({ token: z.string().min(1).optional() }),
         response: { 200: z.object({ success: z.boolean(), message: z.string() }) },
       },
     },
@@ -87,7 +117,7 @@ export async function registerGitPushWebhookRoutes(app: FastifyInstance) {
       const { token } = request.query;
 
       // Fetch project first: it carries both the repo/branch info and the
-      // stored token the provided one is verified against.
+      // stored credentials the request is verified against.
       const { project, error } = await getProjectForDeployHook(projectId);
       if (error || !project) {
         return { success: false, message: "Project not found" };
@@ -95,7 +125,17 @@ export async function registerGitPushWebhookRoutes(app: FastifyInstance) {
 
       const settings = project.settings as Record<string, unknown> | null;
 
-      if (!verifyDeployHookToken({ projectId, provided: token, storedToken: readStoredDeployHookToken(settings) })) {
+      // Either credential is enough, and both are checked. A hook Dockier
+      // registered on the provider carries no token in its URL and proves
+      // itself by signature; a hook URL pasted in by hand carries the token.
+      const storedHook = readStoredDeployHook(settings);
+      const signatureOk = storedHook
+        ? verifyProviderSignature({ headers: request.headers, rawBody: request.rawBody, secret: storedHook.secret })
+        : false;
+      const tokenOk = token
+        ? verifyDeployHookToken({ projectId, provided: token, storedToken: readStoredDeployHookToken(settings) })
+        : false;
+      if (!signatureOk && !tokenOk) {
         return { success: false, message: "Invalid deploy token" };
       }
 
@@ -104,77 +144,48 @@ export async function registerGitPushWebhookRoutes(app: FastifyInstance) {
         return { success: false, message: "Push to deploy is not enabled for this project" };
       }
 
+      // The body decides WHAT this delivery is. Without this the hook deployed
+      // the configured branch for any POST at all, so a tag push and GitHub's
+      // hook-creation ping both shipped to production.
+      const delivery = classifyPushDelivery(request.body);
+      if (delivery.kind === "ping") {
+        return { success: true, message: "Webhook is reachable" };
+      }
+      // A discarded delivery leaves a trace: a push that deploys nothing is
+      // exactly the case where the user needs to see that it arrived.
+      const ignore = (reason: string) => {
+        if (project.organization_id) {
+          safeRecordActivity({
+            tenantId: project.organization_id,
+            projectId: project.id,
+            eventType: "push_ignored",
+            description: reason,
+          });
+        }
+        return { success: false, message: reason };
+      };
+
+      if (delivery.kind === "ignored") {
+        return ignore(delivery.reason);
+      }
+      if (delivery.kind === "push" && delivery.event.branch !== project.branch) {
+        return ignore(`Push was to ${delivery.event.branch}; this project deploys ${project.branch}`);
+      }
+
       // Only THIS project. This used to run handleGitPushEvent on repository + branch,
       // which deploys every project with that pair in every tenant: a tenant could
       // create a project naming a victim's repository, enable push-to-deploy, and
       // trigger the victim's deploys with its own token.
-      const triggered = await triggerDeployForProject(project, { repository: project.repository, branch: project.branch });
+      const triggered = await triggerDeployForProject(
+        project,
+        { repository: project.repository, branch: project.branch, commitSha: delivery.kind === "push" ? delivery.event.commitSha : undefined },
+        delivery.kind === "push" ? "push" : "hook",
+      );
       return {
         success: triggered,
         message: triggered ? "Deploy triggered" : "No deployment configuration found",
       };
     },
   );
-}
-
-// ─── Git Provider Payload Parsers ──────────────────────────────────
-
-/**
- * Normalize push event payloads from GitHub, GitLab, and Bitbucket
- * into a common GitPushEvent shape.
- */
-function parseGitPushEvent(body: Record<string, unknown>): GitPushEvent | null {
-  // GitHub: { ref: "refs/heads/main", repository: { full_name }, after }
-  if (body.ref && typeof body.ref === "string" && body.repository) {
-    const repo = body.repository as Record<string, unknown>;
-    const fullName = (repo.full_name as string) ?? "";
-    const ref = body.ref as string;
-
-    // Only process branch pushes, not tag pushes
-    if (!ref.startsWith("refs/heads/")) return null;
-
-    const branch = ref.replace("refs/heads/", "");
-    return {
-      repository: fullName,
-      branch,
-      commitSha: (body.after as string) ?? undefined,
-      provider: "github",
-    };
-  }
-
-  // GitLab: { ref: "refs/heads/main", project: { path_with_namespace }, after }
-  if (body.ref && typeof body.ref === "string" && body.project) {
-    const project = body.project as Record<string, unknown>;
-    const fullName = (project.path_with_namespace as string) ?? "";
-    const ref = body.ref as string;
-
-    if (!ref.startsWith("refs/heads/")) return null;
-
-    const branch = ref.replace("refs/heads/", "");
-    return {
-      repository: fullName,
-      branch,
-      commitSha: (body.after as string) ?? undefined,
-      provider: "gitlab",
-    };
-  }
-
-  // Bitbucket: { push: { changes: [{ new: { type: "branch", name } }] }, repository: { full_name } }
-  if (body.push && body.repository) {
-    const push = body.push as { changes?: Array<{ new?: { type?: string; name?: string; target?: { hash?: string } } }> };
-    const repo = body.repository as Record<string, unknown>;
-    const fullName = (repo.full_name as string) ?? "";
-
-    const branchChange = push.changes?.find((c) => c.new?.type === "branch");
-    if (!branchChange?.new?.name) return null;
-
-    return {
-      repository: fullName,
-      branch: branchChange.new.name,
-      commitSha: branchChange.new.target?.hash,
-      provider: "bitbucket",
-    };
-  }
-
-  return null;
+  });
 }

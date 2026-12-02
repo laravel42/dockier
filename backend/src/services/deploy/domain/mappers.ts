@@ -25,6 +25,7 @@ export function rowToDeployment(row: DeploymentRow) {
     commitHash: row.commit_hash ?? "",
     dockerImage: row.docker_image ?? "",
     deployStrategy: row.deploy_strategy ?? "managed",
+    triggeredBy: row.triggered_by ?? "manual",
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

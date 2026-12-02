@@ -5,7 +5,7 @@
  */
 
 import type { ConnectionLike } from "./provider-client.js";
-import { authHeaders, baseUrl } from "./provider-client.js";
+import { authHeaders, baseUrl, urlSeg } from "./provider-client.js";
 import { DomainError } from "../../../../shared/supabase/errors.js";
 import { guardedFetch } from "../../../../shared/http/guarded-fetch.js";
 
@@ -320,4 +320,52 @@ export async function getContributors(
       deletions: Number(contributor.deletions ?? 0),
     };
   });
+}
+
+// ─── Push webhooks ─────────────────────────────────────────────────
+
+/**
+ * Register a push hook on a project.
+ *
+ * GitLab does not sign deliveries: `token` is sent back verbatim in
+ * `X-Gitlab-Token`, so the comparison on our side is a constant-time equality
+ * (see `verifyProviderSignature`), not an HMAC.
+ *
+ * Needs Maintainer or above on the project; less gets a 403.
+ */
+export async function createPushWebhook(
+  connection: ConnectionLike,
+  params: { owner: string; repo: string; url: string; secret: string },
+): Promise<{ hookId: string }> {
+  const res = await guardedFetch(
+    `${getBaseUrl(connection)}/api/v4/projects/${encodeProjectPath(params.owner, params.repo)}/hooks`,
+    {
+      method: "POST",
+      headers: { ...getHeaders(connection), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: params.url,
+        push_events: true,
+        tag_push_events: false,
+        merge_requests_events: false,
+        token: params.secret,
+        enable_ssl_verification: true,
+      }),
+    },
+  );
+  assertOk(res, `createPushWebhook ${params.owner}/${params.repo}`);
+  const data = (await res.json()) as { id?: number };
+  return { hookId: String(data.id ?? "") };
+}
+
+/** Delete a project hook. A 404 is success: the hook is already gone. */
+export async function deletePushWebhook(
+  connection: ConnectionLike,
+  params: { owner: string; repo: string; hookId: string },
+): Promise<void> {
+  const res = await guardedFetch(
+    `${getBaseUrl(connection)}/api/v4/projects/${encodeProjectPath(params.owner, params.repo)}/hooks/${urlSeg(params.hookId)}`,
+    { method: "DELETE", headers: getHeaders(connection) },
+  );
+  if (res.status === 404) return;
+  assertOk(res, `deletePushWebhook ${params.owner}/${params.repo}`);
 }
