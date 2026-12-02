@@ -298,9 +298,6 @@ export default function ProvidersTab() {
                       </div>
                       <p className="text-xs text-text-muted mt-1.5">To rotate credentials, enter the new access key id and secret. Leaving these blank keeps the existing ones.</p>
                     </div>
-                    {/* Also here, not only on the add form: a deploy that fails with
-                        AccessDenied sends the user to this modal to check the policy. */}
-                    <AwsIamPolicyHint />
                   </>
                 ) : (
                   <div>
