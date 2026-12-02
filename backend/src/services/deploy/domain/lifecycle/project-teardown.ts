@@ -11,6 +11,7 @@
 import { supabaseAdmin } from "../../../../shared/supabase/client.js";
 import { selectAllRows } from "../../../../shared/supabase/query.js";
 import { logger } from "../../../../shared/logger.js";
+import { emit } from "../../../../shared/events.js";
 import { getErrMsg } from "../../../../shared/utils/error-message.js";
 import { env } from "../../../../shared/config.js";
 import { deriveRepoName, stackNameFor, sanitizeEcrRepoName } from "../../../../lib/naming.js";
@@ -279,6 +280,57 @@ export interface TeardownDeps {
   ownsProject?: (projectId: string, tenantId: string) => Promise<boolean>;
 }
 
+/**
+ * The project's name for a notification, falling back to its id.
+ *
+ * A failed lookup must never turn a teardown that already deleted the
+ * infrastructure into a failed request, so every error resolves to the id.
+ */
+async function projectLabel(projectId: string, tenantId: string): Promise<string> {
+  try {
+    const { data } = await supabaseAdmin
+      .from("projects")
+      .select("name")
+      .eq("id", projectId)
+      .eq("organization_id", tenantId)
+      .maybeSingle();
+    return data?.name || projectId;
+  } catch (err) {
+    logger.warn({ err: getErrMsg(err), projectId }, "[teardown] Failed to read project name for notification");
+    return projectId;
+  }
+}
+
+/**
+ * Report the teardown outcome to the tenant's notification channels.
+ *
+ * Teardown runs inline in the HTTP handler and routinely outlives the client's
+ * own timeout (the route's `handlerTimeout` is inert — Fastify has no such
+ * option), so the frontend toast is not a reliable report: the user can
+ * navigate away or reload and never learn how it ended, which matters most for
+ * the `partial` case where billable resources are still running. `emit` is
+ * fire-and-forget, so this costs the handler nothing and lands whether or not
+ * anyone is still waiting on the request.
+ *
+ * Deliberately without metadata: `notificationMetadataSchema` is a
+ * discriminated union of "deploy" and "scan" only, and anything else is
+ * dropped by `parseNotificationMetadata` when the list is read. The heartbeat
+ * notification does the same.
+ */
+async function notifyTeardownOutcome(
+  projectId: string,
+  tenantId: string,
+  result: TeardownResult,
+): Promise<void> {
+  if (result.status === "nothing_to_tear_down") return;
+  const label = await projectLabel(projectId, tenantId);
+  emit("notification:send", {
+    tenantId,
+    title: result.status === "torn_down" ? "Infrastructure torn down" : "Infrastructure teardown incomplete",
+    message: `${label}: ${result.message}`,
+  });
+}
+
 /** Map Dokploy teardown steps into the shared per-stack result shape. */
 function dokployPerStack(result: DokployTeardownResult): TeardownStackResult[] {
   return result.steps.map((step) => ({
@@ -365,7 +417,7 @@ export async function teardownProjectInfrastructure(
   if (stacksSucceeded && dokploySucceeded) {
     await setProjectInfraState(projectId, tenantId, "torn_down");
     logger.info({ projectId, stacks: stacks.length, dokploy: dokployResult?.status ?? "skipped" }, "[teardown] Project infrastructure torn down");
-    return {
+    const result: TeardownResult = {
       status: "torn_down",
       message: [
         stacks.length > 0 ? `Tore down ${stacks.length} stack(s).` : "",
@@ -373,13 +425,17 @@ export async function teardownProjectInfrastructure(
       ].filter(Boolean).join(" ") || `Tore down ${perStack.length} resource(s).`,
       perStack,
     };
+    await notifyTeardownOutcome(projectId, tenantId, result);
+    return result;
   }
 
   // Partial failure — leave infra_state as "live" since live resources may remain.
   logger.warn({ projectId, failed }, "[teardown] Project infrastructure teardown partially failed");
-  return {
+  const result: TeardownResult = {
     status: "partial",
     message: `Some resources could not be removed: ${failed.join(", ")}. Check logs and retry, or remove them manually.`,
     perStack,
   };
+  await notifyTeardownOutcome(projectId, tenantId, result);
+  return result;
 }

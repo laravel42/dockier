@@ -27,8 +27,22 @@ vi.mock("../../../shared/supabase/client.js", () => ({
         };
         return thenable;
       },
+      // The project name read for the outcome notification.
+      select: () => {
+        const chain = {
+          eq: () => chain,
+          maybeSingle: async () => ({ data: { name: "My App" }, error: null }),
+        };
+        return chain;
+      },
     }),
   },
+}));
+
+const notifications: Array<{ title: string; message: string; tenantId: string }> = [];
+vi.mock("../../../shared/events.js", () => ({
+  emit: (_event: string, payload: { title: string; message: string; tenantId: string }) =>
+    notifications.push(payload),
 }));
 
 const { teardownProjectInfrastructure, markProjectInfraLive } = await import("../domain/lifecycle/project-teardown.js");
@@ -52,6 +66,7 @@ function stack(name: string, provider = "aws"): ResolvedStack {
 beforeEach(() => {
   infraStateUpdates.length = 0;
   infraStateFilters.length = 0;
+  notifications.length = 0;
 });
 
 // ─── Property 3: empty resolution is safe ──────────────────────────
@@ -158,5 +173,49 @@ describe("markProjectInfraLive — Property 4: deploy success → live", () => {
     await markProjectInfraLive("", TENANT);
     await markProjectInfraLive(PROJECT, "");
     expect(infraStateUpdates).toHaveLength(0);
+  });
+});
+
+// ─── Outcome notification ──────────────────────────────────────────
+
+/**
+ * Teardown is one long synchronous HTTP handler that regularly outlives the
+ * client's timeout, so the frontend toast cannot be the only report.
+ */
+describe("teardownProjectInfrastructure — outcome notification", () => {
+  it("notifies the tenant, naming the project, when everything is gone", async () => {
+    await teardownProjectInfrastructure(PROJECT, TENANT, {
+      ownsProject: async () => true,
+      resolve: async () => [stack("s1")],
+      destroy: async () => ({ success: true, message: "ok", errors: [] }),
+    });
+
+    expect(notifications).toEqual([{
+      tenantId: TENANT,
+      title: "Infrastructure torn down",
+      message: "My App: Tore down 1 stack(s).",
+    }]);
+  });
+
+  it("notifies on a partial teardown, where billable resources may remain", async () => {
+    await teardownProjectInfrastructure(PROJECT, TENANT, {
+      ownsProject: async () => true,
+      resolve: async () => [stack("s1")],
+      destroy: async () => ({ success: false, message: "nope", errors: ["e"] }),
+    });
+
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].title).toBe("Infrastructure teardown incomplete");
+    expect(notifications[0].message).toContain("My App: Some resources could not be removed: s1");
+  });
+
+  it("stays quiet when there was nothing to tear down", async () => {
+    await teardownProjectInfrastructure(PROJECT, TENANT, {
+      ownsProject: async () => true,
+      resolve: async () => [],
+      destroy: vi.fn(),
+    });
+
+    expect(notifications).toHaveLength(0);
   });
 });

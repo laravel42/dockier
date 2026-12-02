@@ -29,6 +29,14 @@ vi.mock("../../../shared/supabase/client.js", () => ({
         };
         return thenable;
       },
+      // The project name read for the outcome notification.
+      select: () => {
+        const chain = {
+          eq: () => chain,
+          maybeSingle: async () => ({ data: { name: "My App" }, error: null }),
+        };
+        return chain;
+      },
     }),
   },
 }));
