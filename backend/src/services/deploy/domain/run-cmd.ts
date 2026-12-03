@@ -1,15 +1,22 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 export interface RunCmdOptions {
   cwd?: string;
   env?: Record<string, string>;
   stdin?: string;
   /**
-   * Run with a minimal environment instead of a copy of this process's. Required for anything that
-   * executes a tenant's code (install scripts, build scripts): with the full environment a
-   * package's postinstall could read the backend's database, JWT and encryption secrets.
+   * Run as an unprivileged user with a minimal environment instead of a copy of this process's.
+   * Required for anything that executes a tenant's code (install scripts, build scripts).
+   *
+   * Both halves are load-bearing, and the environment alone is NOT enough: a child of the same
+   * uid can read /proc/<ppid>/environ and recover every variable this process was started with —
+   * ENV_ENCRYPTION_KEY, JWT_SECRET, SUPABASE_SECRET_KEY, DATABASE_URL, DOKPLOY_API_TOKEN. A
+   * three-line postinstall in any repository published as a static site was enough. Dropping to
+   * `builder` makes that file unreadable (mode 0400, owned by root) and takes the rest of the
+   * filesystem out of write reach at the same time.
    */
   isolateEnv?: boolean;
   /** HOME for an isolated command. Defaults to the system temp dir; give it a per-build directory. */
@@ -30,20 +37,81 @@ function getAugmentedPath(): string {
 }
 
 const augmentedPath = getAugmentedPath();
+
+/**
+ * uid/gid of the unprivileged `builder` account created in `backend/Dockerfile`.
+ * The two must stay in step — a mismatch leaves tenant builds unable to write their own clone.
+ */
+const TENANT_BUILD_ID = 10001;
+
+/**
+ * The ids an isolated child runs as, or undefined when this process cannot drop privileges.
+ *
+ * Only root may change uid, and the backend deliberately stays root for exactly that reason. On a
+ * developer machine the process is already unprivileged, so there is nothing to drop and passing
+ * a uid would make every spawn fail with EPERM — hence the guard rather than a hard requirement.
+ *
+ * shortcut: a non-root backend therefore keeps the old behaviour silently. Acceptable because the
+ * only environment that matters here runs the image above, whose default user is root; harden it
+ * into a startup assertion if the backend is ever hosted somewhere that forces a non-root user.
+ */
+export function tenantBuildIds(): { uid: number; gid: number } | undefined {
+  if (process.getuid?.() !== 0) return undefined;
+  return { uid: TENANT_BUILD_ID, gid: TENANT_BUILD_ID };
+}
+
+/** The spawn options that put an isolated command on the unprivileged account. Empty otherwise. */
+export function privilegeDropOptions(opts?: RunCmdOptions): { uid?: number; gid?: number } {
+  if (!opts?.isolateEnv) return {};
+  return tenantBuildIds() ?? {};
+}
+
+/**
+ * Hand a build directory over to the account that will run the tenant's code in it.
+ *
+ * The clone is made by this process (root), so without this the unprivileged child cannot write
+ * its own node_modules or build output. No-op when privileges cannot be dropped, so the directory
+ * keeps its current owner and the build runs as today.
+ *
+ * `chown -R` rather than a hand-rolled walk: it is one call, and the directory is one this
+ * process created under the system temp dir, never a path from a request.
+ */
+export async function handOverBuildDir(dir: string): Promise<void> {
+  const ids = tenantBuildIds();
+  if (!ids) return;
+  // execFile, not exec: no shell involved.
+  await promisify(execFile)("chown", ["-R", `${ids.uid}:${ids.gid}`, dir]);
+}
+
 /**
  * The environment a child process gets. Isolated children see only what they need to run
- * (PATH, HOME, locale, CI) plus whatever the caller passes explicitly in `opts.env`.
+ * (PATH, HOME, package manager homes, locale, CI) plus whatever the caller passes explicitly in
+ * `opts.env`.
  *
- * shortcut: this hides the environment, not the filesystem or the network. Code that runs in
- * this process's user can still read files it can reach (cloud CLI and docker credentials in the
- * real home directory); upgrade to running the build in a container if tenant builds must be
- * fully contained.
+ * shortcut: this hides the environment and, together with privilegeDropOptions, write access to
+ * the host — not the network, and not files that are world-readable. Upgrade to running the build
+ * in a container (or in the tenant's own CodeBuild project) if tenant builds must be fully
+ * contained.
  */
 export function buildChildEnv(opts?: RunCmdOptions): Record<string, string | undefined> {
   if (!opts?.isolateEnv) return { ...process.env, PATH: augmentedPath, ...opts?.env };
+  const home = opts.homeDir ?? tmpdir();
+  // Both package manager homes are redirected into the build's own directory, because the image's
+  // are root-owned and the build is not root:
+  //  - PNPM_HOME is /pnpm in the image, where pnpm writes global binaries. Unwritable here, so it
+  //    moves to the build's bin directory, which then has to be on PATH to stay resolvable.
+  //  - COREPACK_HOME is where corepack downloads the package manager version a repository pins in
+  //    `packageManager`. The default already sits under HOME, so this is belt and braces — but it
+  //    is the path that decides whether a pinned version can be fetched at all, and a failure
+  //    there is silent: the build simply runs the version baked into the image instead.
+  // The corepack SHIM is not involved: it lives next to the node binary and is installed at image
+  // build time, so `corepack enable` inside a build is a no-op success and stays non-fatal.
+  const binDir = join(home, ".bin");
   return {
-    PATH: augmentedPath,
-    HOME: opts.homeDir ?? tmpdir(),
+    PATH: `${binDir}:${augmentedPath}`,
+    HOME: home,
+    PNPM_HOME: binDir,
+    COREPACK_HOME: join(home, ".corepack"),
     LANG: "C.UTF-8",
     CI: "true",
     ...opts.env,
@@ -64,6 +132,7 @@ export function runCmd(
       cwd: opts?.cwd,
       env: buildChildEnv(opts),
       stdio: [opts?.stdin ? "pipe" : "ignore", "pipe", "pipe"],
+      ...privilegeDropOptions(opts),
     });
     if (opts?.stdin) {
       proc.stdin!.write(opts.stdin);
@@ -92,6 +161,7 @@ export function createStreamingRunCmd(
         cwd: opts?.cwd || undefined,
         env: buildChildEnv(opts),
         stdio: [opts?.stdin ? "pipe" : "ignore", "pipe", "pipe"],
+        ...privilegeDropOptions(opts),
       });
       if (opts?.stdin) {
         proc.stdin!.write(opts.stdin);

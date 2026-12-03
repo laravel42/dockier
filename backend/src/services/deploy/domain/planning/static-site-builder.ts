@@ -8,7 +8,7 @@
 import { join, extname, dirname } from "node:path";
 import { existsSync, readdirSync, statSync, readFileSync, copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import type { DetectedStack } from "../../../../lib/repo-analyzer/types.js";
-import type { RunCmdFn } from "../run-cmd.js";
+import { handOverBuildDir, type RunCmdFn } from "../run-cmd.js";
 
 // ─── MIME Types ────────────────────────────────────────────────────
 
@@ -135,7 +135,8 @@ export function getMimeType(filePath: string): string {
 /** Options for every command that executes the repository's own code (install and build scripts). */
 function tenantCodeOpts(cwd: string, env?: Record<string, string>) {
   // HOME is the build's own temp directory (the clone's parent), removed with it, so package manager
-  // caches are not shared between tenants' builds.
+  // caches are not shared between tenants' builds. It is also what `installDeps` hands to the
+  // unprivileged account, so the two must keep naming the same directory.
   return { cwd, env, isolateEnv: true, homeDir: dirname(cwd) };
 }
 
@@ -157,6 +158,12 @@ export async function installDeps(opts: {
   const { repoDir, packageManager, runCmd, appendLog } = opts;
 
   await appendLog("ℹ Installing dependencies...");
+
+  // Everything below this line runs the repository's own scripts, so the build directory has to
+  // belong to the unprivileged account first — the clone was made by this process as root. Done
+  // here rather than in each adapter because this is the first thing either of them runs, so a
+  // third static target cannot forget it. No-op when privileges cannot be dropped.
+  await handOverBuildDir(dirname(repoDir));
 
   // Enable corepack for yarn/pnpm — required for projects declaring packageManager in package.json
   if (packageManager === "yarn" || packageManager === "pnpm") {

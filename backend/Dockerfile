@@ -39,6 +39,15 @@ RUN set -eu; \
   ln -s /opt/sonar-scanner/bin/sonar-scanner /usr/local/bin/sonar-scanner; \
   sonar-scanner --version
 
+# Unprivileged account that runs a TENANT's own install and build scripts during a static deploy
+# (services/deploy/domain/run-cmd.ts, `isolateEnv`). The uid must match TENANT_BUILD_ID there.
+#
+# The backend itself stays root, deliberately: only root can drop privileges, and the whole point
+# is that the build child is the one thing that does not run as root. Before this, tenant code ran
+# as root and could read /proc/1/environ -- every secret the process was started with -- which the
+# minimal child environment did nothing to prevent.
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin builder
+
 WORKDIR /app
 
 ENV PNPM_HOME="/pnpm"
