@@ -5,6 +5,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { PermissionsProvider } from "./context/PermissionsContext";
 import { ToastProvider } from "./context/ToastContext";
 import { ScanProgressProvider } from "./context/ScanProgressContext";
+import { WorkspaceProvider } from "./context/WorkspaceContext";
 import SessionHandler from "./components/SessionHandler";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Layout from "./components/Layout";
@@ -44,6 +45,7 @@ export default function App() {
           <PermissionsProvider>
             <ScanProgressProvider>
             <BrowserRouter>
+              <WorkspaceProvider>
               <SessionHandler />
               <Suspense fallback={<PageLoading />}>
                 <Routes>
@@ -106,6 +108,7 @@ export default function App() {
                   <Route path="*" element={<Navigate to="/dashboard" replace />} />
                 </Routes>
               </Suspense>
+              </WorkspaceProvider>
             </BrowserRouter>
             </ScanProgressProvider>
           </PermissionsProvider>

@@ -30,6 +30,7 @@ export default defineConfig([
           allowExportNames: [
             'useAuth',
             'usePermissions',
+            'useWorkspaces',
             'useTheme',
             'useScanLiveState',
             'useScanProgress',

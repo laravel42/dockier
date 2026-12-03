@@ -20,9 +20,7 @@ import { useProjectDelete } from "../hooks/useProjectDelete";
 import { useInfraTeardown } from "../hooks/useInfraTeardown";
 import { cn } from "@/utils/cn";
 import { labelCls } from "@/utils/styles";
-import { useAsyncData } from "@/hooks/useAsyncData";
-import { workspacesApi, switchWorkspace } from "@/services/workspaces";
-import { getWorkspaceId } from "@/services/session";
+import { useWorkspaces } from "@/context/WorkspaceContext";
 import { useToast } from "@/context/useToast";
 import { getErrorMessage } from "@/utils/errors";
 
@@ -66,8 +64,7 @@ export default function GeneralSection({ project, analysis, canManage, onProject
     { errorFallback: "Failed to save note" },
   );
 
-  const { data: workspaces } = useAsyncData(() => workspacesApi.list(), []);
-  const workspaceList = workspaces ?? [];
+  const { workspaces: workspaceList, activeId: activeWorkspaceId, switchTo } = useWorkspaces();
 
   // Moving a project is one column: nothing about its deploys, scans or
   // infrastructure is workspace-scoped. If the project leaves the workspace the
@@ -80,8 +77,7 @@ export default function GeneralSection({ project, analysis, canManage, onProject
     try {
       const updated = await projectsApi.update(project.id, { workspaceId });
       onProjectUpdate?.(updated);
-      const active = getWorkspaceId();
-      if (active && workspaceId !== active) switchWorkspace(workspaceId);
+      if (activeWorkspaceId && workspaceId !== activeWorkspaceId) switchTo(workspaceId);
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to move project"));
     } finally {

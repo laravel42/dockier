@@ -2,8 +2,11 @@ import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import TopNavbar from "./TopNavbar";
 import ErrorBoundary from "./ErrorBoundary";
+import { useWorkspaces } from "../context/WorkspaceContext";
 
 export default function Layout() {
+  const { epoch } = useWorkspaces();
+
   return (
     <div className="flex min-h-screen flex-col">
       <a
@@ -23,7 +26,12 @@ export default function Layout() {
         <div className="w-full min-w-0">
           <ErrorBoundary title="This page encountered an error">
             {/* Keeps the navbar on screen while a lazy page chunk loads; the page's own skeletons take over. */}
-            <Suspense fallback={null}>
+            {/* Keyed on the workspace switch counter: the pages keep their data in
+                component state and none of them list the workspace in their fetch
+                deps, so a switch has to remount them to refetch. Cheaper than the
+                document reload this replaced, and the only reason the key exists —
+                it does not change on first load. */}
+            <Suspense key={`ws-${epoch}`} fallback={null}>
               <Outlet />
             </Suspense>
           </ErrorBoundary>

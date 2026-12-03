@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { PlusIcon, LayersIcon } from "lucide-react";
-import { workspacesApi, switchWorkspace } from "@/services/workspaces";
-import { getWorkspaceId } from "@/services/session";
+import { workspacesApi } from "@/services/workspaces";
+import { useWorkspaces } from "@/context/WorkspaceContext";
 import Modal from "@/components/Modal";
 import ConfirmModal from "@/components/ConfirmModal";
 import Button from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import Alert from "@/components/ui/Alert";
-import PageError, { EmptyMessage } from "@/components/ui/PageError";
-import { useAsyncData } from "@/hooks/useAsyncData";
+import { EmptyMessage } from "@/components/ui/PageError";
 import { usePermissions } from "@/context/PermissionsContext";
 import { getErrorMessage } from "@/utils/errors";
 import { labelCls, settingsBadgeCls, typePanelDesc, typePanelTitle, settingsCardGridCls, settingsCardInteractiveCls } from "@/utils/styles";
@@ -18,9 +17,9 @@ import type { Workspace } from "@/types";
 export default function WorkspacesTab() {
   const { has } = usePermissions();
   const canManage = has("workspace:manage");
-  const { data, loading, error: loadError, reload } = useAsyncData(() => workspacesApi.list(), []);
-  const workspaces = data ?? [];
-  const activeId = getWorkspaceId() ?? workspaces.find((w) => w.isDefault)?.id ?? workspaces[0]?.id;
+  // One source of truth for the list: the same context the switcher reads, so a
+  // create or rename shows up in the navbar without a refetch of its own.
+  const { workspaces, activeId, loading, switchTo, reload } = useWorkspaces();
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -63,7 +62,7 @@ export default function WorkspacesTab() {
     if (removing.id === activeId) {
       const fallback = workspaces.find((w) => w.isDefault) ?? workspaces.find((w) => w.id !== removing.id);
       if (fallback) {
-        switchWorkspace(fallback.id);
+        switchTo(fallback.id);
         return;
       }
     }
@@ -71,7 +70,6 @@ export default function WorkspacesTab() {
   };
 
   if (loading) return <SettingsCardGridSkeleton />;
-  if (loadError) return <PageError message={loadError} onRetry={reload} />;
 
   return (
     <div>
@@ -113,11 +111,6 @@ export default function WorkspacesTab() {
                   >
                     Rename
                   </Button>
-                  {workspace.id !== activeId && (
-                    <Button variant="secondary" onClick={() => switchWorkspace(workspace.id)}>
-                      Switch to
-                    </Button>
-                  )}
                   {!workspace.isDefault && (
                     <Button variant="outline-danger" onClick={() => setRemoving(workspace)}>
                       Delete
