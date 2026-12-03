@@ -2,18 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { Project } from "@/types";
 import { typePageDesc, typePageTitle } from "@/utils/styles";
 import { usePermissions } from "@/context/PermissionsContext";
-import Button from "@/components/ui/Button";
-import RocketIcon from "@/components/icons/outlined/RocketIcon";
 import ProjectAvatar from "@/components/ProjectAvatar";
-import { ShieldCheckIcon, SquarePenIcon } from "lucide-react";
+import { SquarePenIcon } from "lucide-react";
 
 interface Props {
   project: Project;
   siteUrl?: string;
   repoFaviconUrl?: string;
-  onDeploy: () => void;
-  /** Opens the scan launcher for this project. */
-  onScan?: () => void;
   onNameSave: (name: string) => Promise<void>;
   nameSaving?: boolean;
   nameError?: string;
@@ -25,16 +20,12 @@ export default function ProjectHeader({
   project,
   siteUrl,
   repoFaviconUrl,
-  onDeploy,
-  onScan,
   onNameSave,
   nameSaving = false,
   nameError = "",
   liveDeploy = false,
 }: Props) {
   const { has, isOwner } = usePermissions();
-  const canDeploy = has("deploy:create");
-  const canScan = has("scan:run");
   const canEditName = isOwner || has("project:manage");
   const isTemplate = project.sourceType === "template";
 
@@ -155,31 +146,6 @@ export default function ProjectHeader({
           )}
         </div>
       </div>
-      <div className="relative flex shrink-0 items-center gap-2">
-          {canScan && onScan && (
-            <Button variant="outline" className="min-w-24.5" onClick={onScan} iconLeft={<ShieldCheckIcon className="size-4" />}>
-              Scan
-            </Button>
-          )}
-          {canDeploy && (
-            /*
-              Disabled while a deploy runs: the wizard can now be closed
-              mid-deploy, so this button is reachable again, and a second deploy
-              of the same project races the first over one Dokploy resource. The
-              label carries the reason — a disabled button suppresses pointer
-              events, so a title tooltip would never show.
-            */
-            <Button
-              variant="primary"
-              className="min-w-24.5 border border-primary-foreground/20"
-              onClick={onDeploy}
-              disabled={liveDeploy}
-              iconLeft={<RocketIcon className="size-4" />}
-            >
-              {liveDeploy ? "Deploying…" : "Deploy"}
-            </Button>
-          )}
-        </div>
     </div>
   );
 }

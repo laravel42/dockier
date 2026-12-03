@@ -2,27 +2,9 @@ import type { ReactNode } from "react";
 import SeverityBadge from "@/components/SeverityBadge";
 import { timeAgo } from "@/utils/timeAgo";
 import { scanStatusDot } from "@/utils/scanSummary";
-import type { Deployment, DeploymentStatus, InfraState } from "@/types";
+import type { Deployment, InfraState } from "@/types";
 import type { ScanActivity } from "../useProjectActivity";
-
-/* ── Deploy state — single source of truth for the card tile + list column ───
- * `label` is the concise card wording; `tip` the descriptive list wording. */
-type DeployTone = "live" | "progress" | "failed" | "torndown" | "none";
-
-function deployState(status: DeploymentStatus | undefined, infraState: InfraState | undefined): { tone: DeployTone; label: string; tip: string } {
-  if (status === "building" || status === "deploying" || status === "pending") return { tone: "progress", label: "Deploying", tip: "Deploying now" };
-  if (status === "failed") return { tone: "failed", label: "Failed", tip: "Failed" };
-  if (infraState === "torn_down" || status === "destroyed" || status === "cancelled") return { tone: "torndown", label: "Torn down", tip: "Infrastructure torn down" };
-  if (infraState === "live" || status === "success") return { tone: "live", label: "Live", tip: "Deployed" };
-  return { tone: "none", label: "Not deployed", tip: "Awaiting first deploy" };
-}
-
-const TONE_BG: Record<Exclude<DeployTone, "none">, string> = {
-  live: "bg-success-500",
-  progress: "bg-warning-500",
-  failed: "bg-danger-500",
-  torndown: "bg-secondary-400",
-};
+import { deployState, DEPLOY_TONE_BG, type DeployTone } from "@/utils/deployState";
 
 function StatusDot({ cls, anim = "none", size = "sm" }: { cls: string; anim?: "none" | "pulse" | "ping"; size?: "sm" | "lg" }) {
   const dim = size === "lg" ? "size-3" : "size-1.5";
@@ -47,7 +29,7 @@ function OutlineDot({ size = "sm" }: { size?: "sm" | "lg" }) {
 function deployDotNode(tone: DeployTone, size: "sm" | "lg") {
   if (tone === "none") return <OutlineDot size={size} />;
   const anim = tone === "failed" ? "ping" : tone === "progress" ? "pulse" : "none";
-  return <StatusDot cls={TONE_BG[tone]} anim={anim} size={size} />;
+  return <StatusDot cls={DEPLOY_TONE_BG[tone]} anim={anim} size={size} />;
 }
 
 /** List Deploy column — the indicator dot plus its label (no tooltip). */

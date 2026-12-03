@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { RepoAnalysis, SensitiveField, Dependency } from "@/components/DeployWizard";
 import type { Scan } from "@/types/scan";
@@ -31,9 +31,9 @@ import {
 import { usePermissions } from "@/context/PermissionsContext";
 import type { PermissionKey } from "@/config/permissions";
 import { panelId, tabId, useTabListKeyboard } from "@/hooks/useTabListKeyboard";
-import { useIsMdUp } from "@/hooks/useMediaQuery";
-import { FileTextIcon, KeyRoundIcon, UserIcon, CreditCardIcon, LockKeyholeIcon, HeartPulseIcon, MapPinIcon, SettingsIcon, CircleHelpIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { FileTextIcon, KeyRoundIcon, UserIcon, CreditCardIcon, LockKeyholeIcon, HeartPulseIcon, MapPinIcon, SettingsIcon, CircleHelpIcon, ShieldCheckIcon } from "lucide-react";
 import Button from "@/components/ui/Button";
+import RocketIcon from "@/components/icons/outlined/RocketIcon";
 import Modal from "@/components/Modal";
 import Spinner from "@/components/Spinner";
 import { osvApi } from "@/services/osv";
@@ -44,12 +44,9 @@ import PanelSkeleton from "./PanelSkeleton";
 import TextSkeleton from "./TextSkeleton";
 
 /*
-  Both editors are fetched on demand. The overview tab is the default one, but
-  BlockNote (OverviewEditor) and the md-editor preview (vulnerability details)
-  are megabytes that a visit to any other tab never needs, and even on Overview
-  the fetch now overlaps the README request instead of blocking the route chunk.
+  The md-editor preview (vulnerability details) is megabytes a visit that never
+  opens a vulnerability does not need, so it is fetched on demand.
 */
-const OverviewEditor = lazy(() => import("./OverviewEditor"));
 const MarkdownPreview = lazy(() =>
   import("@uiw/react-md-editor").then((m) => ({ default: m.default.Markdown })),
 );
@@ -66,12 +63,18 @@ interface Props {
   onProjectUpdate: (project: Project) => void;
   /** Re-fetches the shared project (e.g. after infrastructure teardown). */
   onInfraRefresh?: () => void | Promise<void>;
-  /** Commits, contributors, issues and pull requests. */
-  activityPanel?: ReactNode;
+  /** The whole Overview tab body (details, tech, deploy config, activity). */
+  overviewPanel?: ReactNode;
   /** Recent security scans. */
   securityPanel?: ReactNode;
   /** Deploy history timeline for the deployments tab. */
   deploysPanel?: ReactNode;
+  /** Opens the scan launcher — the Scan action in the Security tab. */
+  onScan?: () => void;
+  /** Opens the deploy wizard — the Deploy action in the Deployments tab. */
+  onDeploy?: () => void;
+  /** A deploy is running right now; disables the Deploy action. */
+  liveDeploy?: boolean;
   /** Bumps after an in-session deploy; drives the transient DNS banner. */
   domainRefreshKey?: number;
   /**
@@ -83,20 +86,19 @@ interface Props {
 }
 
 /**
- * Five clusters, decided in docs/delivery/project-detail-ia.md. Twelve equal nouns
- * in a column are still twelve equal nouns; the grouping is what gives the nav a
- * point of view. Order within MAIN_TABS is the tab order, so arrow-key traversal
- * runs top to bottom across group boundaries without special handling.
+ * Four primary groups, consolidated from the former five-cluster sidebar
+ * (docs/delivery/project-detail-ia.md). Each group but Overview opens onto a
+ * secondary sub-nav of leaf tabs. Overview is bespoke content (details, tech,
+ * deploy config, activity), so it has no leaves.
  */
-const CLUSTERS = [
-  { key: "understand", label: "Understand" },
-  { key: "risk", label: "Risk" },
-  { key: "ship", label: "Ship" },
-  { key: "runtime", label: "Runtime" },
-  { key: "configure", label: "Configure" },
+const GROUPS = [
+  { key: "overview", label: "Overview" },
+  { key: "security", label: "Security" },
+  { key: "deployments", label: "Deployments" },
+  { key: "settings", label: "Settings" },
 ] as const;
 
-type ClusterKey = typeof CLUSTERS[number]["key"];
+type GroupKey = (typeof GROUPS)[number]["key"];
 
 /** Written out in full: Tailwind cannot see `border-${tone}-line`. */
 const ALARM_TONE = {
@@ -105,57 +107,68 @@ const ALARM_TONE = {
   warning: "border-warning-line bg-warning-surface text-warning-ink",
 } as const;
 
-const MAIN_TABS = [
-  { key: "overview", label: "Overview", cluster: "understand" },
-  { key: "activity", label: "Activity", cluster: "understand" },
-  { key: "security", label: "Security", cluster: "risk" },
-  { key: "sensitiveData", label: "Sensitive Data", cluster: "risk" },
-  { key: "dependencies", label: "Dependencies", cluster: "risk" },
-  { key: "deployments", label: "Deployments", cluster: "ship" },
-  { key: "commands", label: "Commands", cluster: "ship" },
-  { key: "processes", label: "Processes", cluster: "runtime" },
-  { key: "network", label: "Network", cluster: "runtime" },
-  { key: "domains", label: "Domains", cluster: "runtime" },
-  { key: "observe", label: "Observe", cluster: "runtime" },
+interface LeafTab {
+  key: string;
+  label: string;
+  group: Exclude<GroupKey, "overview">;
+}
+
+/**
+ * Leaf tabs, in sub-nav order per group. Keys are reused from the former flat
+ * tab model so existing deep links (`?tab=domains`, `?tab=settingsGeneral`) and
+ * the content switch keep working unchanged. The group is derived from the leaf.
+ */
+const LEAF_TABS: readonly LeafTab[] = [
+  { key: "security", label: "Scans", group: "security" },
+  { key: "dependencies", label: "Dependencies", group: "security" },
+  { key: "sensitiveData", label: "Sensitive data", group: "security" },
+  { key: "deployments", label: "Deploys", group: "deployments" },
+  { key: "commands", label: "Commands", group: "deployments" },
+  { key: "processes", label: "Processes", group: "deployments" },
+  { key: "network", label: "Network", group: "deployments" },
+  { key: "domains", label: "Domains", group: "deployments" },
+  { key: "observe", label: "Observe", group: "deployments" },
   ...SETTINGS_SECTION_TABS.map((tab) => ({
     key: tab.key,
     label: tab.label,
-    cluster: "configure" as const,
+    group: "settings" as const,
   })),
-] as const satisfies ReadonlyArray<{ key: string; label: string; cluster: ClusterKey }>;
+];
 
-type MainTabKey = typeof MAIN_TABS[number]["key"];
+function groupForLeaf(key: string): GroupKey {
+  return LEAF_TABS.find((t) => t.key === key)?.group ?? "overview";
+}
 
-function isMainTabVisible(
-  key: MainTabKey,
+function isLeafVisible(
+  leaf: LeafTab,
   has: (permission: PermissionKey) => boolean,
   isOwner: boolean,
-  runtimeVisible: boolean,
+  project: Project,
+  deploys: readonly Deployment[] | undefined,
 ): boolean {
+  if (isSettingsMainTabKey(leaf.key)) {
+    if (!(isOwner || has("project:manage"))) return false;
+    return visibleSettingsSectionTabs(project).some((t) => t.key === leaf.key);
+  }
   // Processes, Network, Domains and Observe describe a running server. On a
-  // repository that has never deployed they are four dead ends, so the whole
-  // Runtime cluster stays out of the nav until there is a runtime to describe.
-  if (!runtimeVisible) return false;
+  // repository that has never deployed they are dead ends, so they stay out of
+  // the Deployments sub-nav until there is a runtime to describe.
+  if (!isRuntimeTabVisible(leaf.key, deploys)) return false;
 
-  switch (key) {
-    case "overview":
-    case "activity":
-    case "dependencies":
-    case "sensitiveData":
-    case "processes":
-    case "commands":
-    case "network":
-    case "observe":
-    case "domains":
-      return has("project:view");
+  switch (leaf.key) {
     case "security":
       return has("scan:view");
     case "deployments":
       return has("deploy:view");
+    case "dependencies":
+    case "sensitiveData":
+    case "commands":
+    case "processes":
+    case "network":
+    case "domains":
+    case "observe":
+      return has("project:view");
     default:
-      if (isSettingsMainTabKey(key)) {
-        return isOwner || has("project:manage");
-      }
       return false;
   }
 }
@@ -749,25 +762,26 @@ export default function ProjectDescription({
   project,
   onProjectUpdate,
   onInfraRefresh,
-  activityPanel,
+  overviewPanel,
   securityPanel,
   deploysPanel,
+  onScan,
+  onDeploy,
+  liveDeploy = false,
   domainRefreshKey,
   deploysLoaded = false,
 }: Props) {
-  // The tab strip is a sidebar at md+ and a horizontal scroller below it, so the
-  // announced orientation has to track the breakpoint. The keyboard handler
-  // accepts both axes either way.
-  const isSidebar = useIsMdUp();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const sectionParam = searchParams.get("section");
   const legacySettingsTab = resolveLegacySettingsTab(tabParam, sectionParam);
-  const activeMainTab: MainTabKey = legacySettingsTab
-    ?? (MAIN_TABS.some((t) => t.key === tabParam) ? (tabParam as MainTabKey) : "overview");
 
-  const setActiveMainTab = useCallback(
-    (key: MainTabKey, replace = false) => {
+  const { has, isOwner, loading: permissionsLoading } = usePermissions();
+  const canScan = has("scan:run");
+  const canDeploy = has("deploy:create");
+
+  const setTab = useCallback(
+    (key: string, replace = false) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -784,105 +798,69 @@ export default function ProjectDescription({
   // Flatten legacy ?tab=settings&section=… into ?tab=settingsGeneral, etc.
   useEffect(() => {
     if (!legacySettingsTab) return;
-    setActiveMainTab(legacySettingsTab, true);
-  }, [legacySettingsTab, setActiveMainTab]);
-  const { has, isOwner, loading: permissionsLoading } = usePermissions();
-  const canEditOverview = isOwner || has("project:manage");
+    setTab(legacySettingsTab, true);
+  }, [legacySettingsTab, setTab]);
 
-  const tabListRef = useRef<HTMLDivElement>(null);
-  const navScrollRef = useRef<HTMLDivElement>(null);
-  const overviewClipRef = useRef<HTMLDivElement>(null);
-  const [overviewExpanded, setOverviewExpanded] = useState(false);
-  const [overviewOverflows, setOverviewOverflows] = useState(true);
+  const visibleLeaves = useMemo(() => {
+    if (permissionsLoading) return [] as LeafTab[];
+    return LEAF_TABS.filter((leaf) => isLeafVisible(leaf, has, isOwner, project, recentDeploys));
+  }, [has, isOwner, permissionsLoading, project, recentDeploys]);
 
-  const visibleMainTabs = useMemo(() => {
-    if (permissionsLoading) return [];
-    const settingsKeys = new Set(visibleSettingsSectionTabs(project).map((t) => t.key));
-    return MAIN_TABS.filter((tab) => {
-      if (isSettingsMainTabKey(tab.key) && !settingsKeys.has(tab.key)) return false;
-      return isMainTabVisible(tab.key, has, isOwner, isRuntimeTabVisible(tab.key, recentDeploys));
-    });
-  }, [has, isOwner, permissionsLoading, recentDeploys, project]);
+  const visibleGroups = useMemo(
+    () => GROUPS.filter((g) => g.key === "overview" || visibleLeaves.some((l) => l.group === g.key)),
+    [visibleLeaves],
+  );
 
-  const visibleMainTabKeys = useMemo(() => visibleMainTabs.map((t) => t.key), [visibleMainTabs]);
-  const handleMainTabKeyDown = useTabListKeyboard(visibleMainTabKeys, setActiveMainTab, "both");
+  // The URL carries the leaf (`?tab=domains`), or `overview`/`activity`/nothing.
+  // The active group is derived from it; a leaf outside the current group's
+  // visible set falls back to that group's first visible leaf.
+  const requestedLeaf =
+    legacySettingsTab ??
+    (tabParam && tabParam !== "overview" && tabParam !== "activity" ? tabParam : null);
+  const requestedGroup = requestedLeaf ? groupForLeaf(requestedLeaf) : "overview";
+  const activeGroup: GroupKey = visibleGroups.some((g) => g.key === requestedGroup)
+    ? requestedGroup
+    : "overview";
 
-  const activeMainTabSafe = visibleMainTabs.some((t) => t.key === activeMainTab)
-    ? activeMainTab
-    : (visibleMainTabs[0]?.key ?? "overview");
+  const groupLeaves = useMemo(
+    () => visibleLeaves.filter((l) => l.group === activeGroup),
+    [visibleLeaves, activeGroup],
+  );
+  const activeLeaf =
+    activeGroup === "overview"
+      ? null
+      : groupLeaves.some((l) => l.key === requestedLeaf)
+        ? (requestedLeaf as string)
+        : (groupLeaves[0]?.key ?? null);
 
-  // A deep link can select a tab that sits outside the visible scroll area —
-  // on a phone the strip shows ~3 of twelve. Bring it into view without
-  // scrolling the page itself.
-  useEffect(() => {
-    const el = tabListRef.current?.querySelector<HTMLElement>(`#${CSS.escape(tabId(activeMainTabSafe))}`);
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeMainTabSafe]);
+  const activateGroup = useCallback(
+    (groupKey: string) => {
+      if (groupKey === "overview") {
+        setTab("overview");
+        return;
+      }
+      const first = visibleLeaves.find((l) => l.group === groupKey);
+      setTab(first?.key ?? "overview");
+    },
+    [visibleLeaves, setTab],
+  );
 
-  // Rewriting the URL is only safe once the inputs that decide visibility have
-  // arrived. While the deploys were still loading this replaced a deep link to
-  // any Runtime tab (?tab=domains) with ?tab=overview — and `replace: true`
-  // left no history entry to go back to.
+  const visibleGroupKeys = useMemo(() => visibleGroups.map((g) => g.key), [visibleGroups]);
+  const groupLeafKeys = useMemo(() => groupLeaves.map((l) => l.key), [groupLeaves]);
+  const handleGroupKeyDown = useTabListKeyboard(visibleGroupKeys, activateGroup, "horizontal");
+  const handleLeafKeyDown = useTabListKeyboard(groupLeafKeys, setTab, "horizontal");
+
+  // Once the inputs that decide visibility have arrived, repair a URL that
+  // points at a leaf this viewer cannot see — rewriting to where it resolved,
+  // without leaving a dead history entry.
   useEffect(() => {
     if (permissionsLoading || !deploysLoaded) return;
-    if (!visibleMainTabs.some((t) => t.key === activeMainTab)) {
-      setActiveMainTab(visibleMainTabs[0]?.key ?? "overview", true);
+    if (requestedLeaf && !visibleLeaves.some((l) => l.key === requestedLeaf)) {
+      setTab(activeLeaf ?? "overview", true);
     }
-  }, [activeMainTab, visibleMainTabs, permissionsLoading, deploysLoaded, setActiveMainTab]);
+  }, [requestedLeaf, visibleLeaves, activeLeaf, permissionsLoading, deploysLoaded, setTab]);
 
   const cacheKey = projectId ? `sensitive:${projectId}` : null;
-
-  useEffect(() => {
-    setOverviewExpanded(false);
-  }, [project.id]);
-
-  // Collapsed overview locks the card at 800px so a long README can't stretch
-  // the panel (which would make overflow never detect and hide Show all).
-  useLayoutEffect(() => {
-    if (activeMainTabSafe !== "overview") return;
-
-    const panel = overviewClipRef.current;
-    if (!panel) return;
-
-    const COLLAPSED_FOLD_PX = 800;
-
-    const measure = () => {
-      const editor = panel.querySelector<HTMLElement>(".overview-editor");
-      const natural = editor?.scrollHeight ?? panel.scrollHeight;
-      // When expanded the panel grows with content — compare against the
-      // collapsed fold, not the stretched clientHeight.
-      const fold = overviewExpanded ? COLLAPSED_FOLD_PX : panel.clientHeight;
-      setOverviewOverflows(natural > fold + 24);
-    };
-
-    const ro = new ResizeObserver(measure);
-    ro.observe(panel);
-    if (navScrollRef.current) ro.observe(navScrollRef.current);
-
-    const watchEditor = () => {
-      const editor = panel.querySelector(".overview-editor");
-      if (editor) ro.observe(editor);
-    };
-    watchEditor();
-
-    const mo = new MutationObserver(() => {
-      watchEditor();
-      measure();
-    });
-    mo.observe(panel, { childList: true, subtree: true });
-
-    measure();
-    window.addEventListener("resize", measure);
-    return () => {
-      ro.disconnect();
-      mo.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [activeMainTabSafe, overviewExpanded, isSidebar, visibleMainTabs, project.id]);
-
-  const overviewCollapsed =
-    activeMainTabSafe === "overview" && !overviewExpanded;
-  const clipOverview = overviewCollapsed && overviewOverflows;
 
   const [uploadedSensitiveData, setUploadedSensitiveData] = useState<SensitiveField[] | null>(
     () => (cacheKey ? readSessionJson<SensitiveField[]>(cacheKey) : null),
@@ -909,7 +887,7 @@ export default function ProjectDescription({
   // answers from its cache), and it used to run on every project page load for
   // a tab most visits never open.
   useEffect(() => {
-    if (activeMainTabSafe !== "sensitiveData") return;
+    if (activeLeaf !== "sensitiveData") return;
     if (aiSensitiveResult || !projectId) return;
     let current = true;
     gitApi.analyzeSensitiveData("", projectId)
@@ -922,7 +900,7 @@ export default function ProjectDescription({
       })
       .catch(() => { /* no cache, that's fine */ });
     return () => { current = false; };
-  }, [activeMainTabSafe, aiSensitiveResult, projectId, cacheKey]);
+  }, [activeLeaf, aiSensitiveResult, projectId, cacheKey]);
 
   const handleSensitiveParsed = (data: SensitiveField[]) => {
     setUploadedSensitiveData(data);
@@ -950,7 +928,7 @@ export default function ProjectDescription({
 
   // Rules live in navAlarms.ts so they are testable without mounting this surface.
   const tabAlarms = useMemo(
-    (): Partial<Record<MainTabKey, Alarm>> => ({
+    (): Record<string, Alarm | undefined> => ({
       security: securityAlarm(recentScans) ?? undefined,
       sensitiveData: sensitiveDataAlarm(uploadedSensitiveData) ?? undefined,
       dependencies: dependencyAlarm(dependencies) ?? undefined,
@@ -1011,22 +989,12 @@ export default function ProjectDescription({
     </div>
   );
 
-  const renderMainTabContent = () => {
-    switch (activeMainTabSafe) {
+  const renderLeafContent = () => {
+    switch (activeLeaf) {
       case "dependencies":
         return renderDependenciesSection();
       case "sensitiveData":
         return renderSensitiveDataSection();
-      case "activity":
-        return (
-          <div className={tabPanelContentCls}>
-            <TabPanelHeader
-              title="Activity"
-              description="Recent commits, open issues, and pull requests from your repository."
-            />
-            {activityPanel}
-          </div>
-        );
       case "security":
         return securityPanel;
       case "deployments":
@@ -1042,7 +1010,7 @@ export default function ProjectDescription({
       case "domains":
         return <ProjectDomainsTab project={project} domainRefreshKey={domainRefreshKey} />;
       default: {
-        const settingsSection = settingsSectionForTab(activeMainTabSafe);
+        const settingsSection = activeLeaf ? settingsSectionForTab(activeLeaf) : null;
         if (settingsSection) {
           return (
             <ProjectSettingsTab
@@ -1059,162 +1027,124 @@ export default function ProjectDescription({
     }
   };
 
+  const activeGroupLabel = GROUPS.find((g) => g.key === activeGroup)?.label ?? "";
+
   return (
-    <div
-      className={`${cardCls} mb-8 flex flex-col ${
-        overviewCollapsed ? "h-[800px] overflow-hidden" : "min-h-[800px]"
-      }`}
-    >
-
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {/*
-          Tab nav as a sidebar. Twelve peers never fit a horizontal strip — they
-          overflowed behind a mask with no affordance, hiding Security and
-          Settings, the two highest-stakes destinations. A column shows all of
-          them at once and scrolls independently of the panel beside it.
-          Below md it becomes a scrolling strip, since twelve stacked rows would
-          push content ~430px down a phone.
-
-          A plain flex row, so the card is exactly as tall as the taller of nav
-          and panel. No fixed floor: 600px left a five-row list floating in air.
-        */}
-        <div className="shrink-0 border-b border-border md:w-52 md:self-stretch md:border-b-0 md:border-r">
-          <div
-            ref={navScrollRef}
-            className="md:sticky md:top-0 md:max-h-[calc(100vh-7rem)] md:overflow-y-auto md:overscroll-contain md:scrollbar-hide"
-          >
-            <div
-              ref={tabListRef}
-              className="flex items-stretch gap-0.5 overflow-x-auto overflow-y-hidden p-2 scrollbar-hide mask-[linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] md:flex-col md:overflow-x-visible md:mask-none"
-              role="tablist"
-              aria-orientation={isSidebar ? "vertical" : "horizontal"}
-              aria-label="Project sections"
+    <div className="mb-8">
+      {/*
+        Four primary pills, Settings-style. The former twelve-peer sidebar is
+        gone: each group now opens a secondary sub-nav, so the top level stays at
+        four stable destinations. Primary tab/panel ids are namespaced because a
+        group key ("security") can equal a leaf key.
+      */}
+      <div
+        className="mb-6 flex flex-wrap gap-2 border-b border-border pb-3"
+        role="tablist"
+        aria-label="Project sections"
+      >
+        {visibleGroups.map((group) => {
+          const selected = activeGroup === group.key;
+          const alarm = group.key === "security" ? tabAlarms.security : undefined;
+          return (
+            <button
+              key={group.key}
+              type="button"
+              role="tab"
+              id={tabId(`${group.key}Group`)}
+              aria-controls={panelId(`${group.key}Group`)}
+              aria-selected={selected}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => activateGroup(group.key)}
+              onKeyDown={(e) => handleGroupKeyDown(e, group.key)}
+              className={`inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition-colors ${
+                selected ? "bg-primary-500/10 text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
+              }`}
             >
-            {CLUSTERS.map((cluster) => {
-              const tabs = visibleMainTabs.filter((t) => t.cluster === cluster.key);
-              if (tabs.length === 0) return null;
-              return (
-                /*
-                  role="presentation" keeps the wrapper out of the accessibility tree,
-                  so the tablist still owns its tabs directly — ARIA has no notion of a
-                  group inside a tablist. `contents` collapses the wrapper on mobile so
-                  the buttons stay in the scrolling row.
-                */
-                <div key={cluster.key} role="presentation" className="contents md:mb-5 md:block md:last:mb-0">
-                  <div
-                    aria-hidden="true"
-                    className="hidden rounded-md bg-secondary-50/70 px-3 py-0.5  text-base font-semibold tracking-wide text-text-muted/70 uppercase md:mt-2.5 md:block"
-                  >
-                    {cluster.label}
-                  </div>
-                  {tabs.map((tab, tabIndex) => {
-                    const alarm = tabAlarms[tab.key];
-                    const selected = activeMainTabSafe === tab.key;
-                    return (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        role="tab"
-                        id={tabId(tab.key)}
-                        aria-controls={panelId(tab.key)}
-                        aria-selected={selected}
-                        tabIndex={selected ? 0 : -1}
-                        onClick={() => setActiveMainTab(tab.key)}
-                        onKeyDown={(e) => handleMainTabKeyDown(e, tab.key)}
-                        className={`flex min-w-0 shrink-0 items-center gap-2 rounded-md px-3 py-1 text-sm font-medium whitespace-nowrap transition-colors md:w-full md:justify-between ${
-                          tabIndex === 0 ? "md:mt-1.5" : "md:mt-0.5"
-                        } ${
-                          selected
-                            ? "bg-transparent text-seed-400"
-                            : "text-text-muted hover:bg-card/60 hover:text-text"
-                        }`}
-                      >
-                        <span className="min-w-0 truncate">{tab.label}</span>
-                        {alarm && (
-                          <span
-                            className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-xs font-semibold tabular-nums ${ALARM_TONE[alarm.tone]}`}
-                          >
-                            {alarm.count}
-                            {/* The number alone is colour-coded shorthand; name what it counts. */}
-                            <span className="sr-only"> {alarm.label}</span>
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
-            </div>
-          </div>
-        </div>
+              {group.label}
+              {alarm && (
+                <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-xs font-semibold tabular-nums ${ALARM_TONE[alarm.tone]}`}>
+                  {alarm.count}
+                  <span className="sr-only"> {alarm.label}</span>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-        <div
-          ref={overviewClipRef}
-          className={`relative flex h-full min-h-0 min-w-0 flex-1 flex-col px-4 sm:px-5 pb-4 sm:pb-5${
-            activeMainTabSafe === "overview" ? " pt-0" : " pt-4 sm:pt-5"
-          }${overviewCollapsed ? " overflow-hidden" : ""}`}
-        >
+      {activeGroup === "overview" ? (
+        <div role="tabpanel" id={panelId("overviewGroup")} aria-labelledby={tabId("overviewGroup")} tabIndex={0}>
+          {permissionsLoading ? <PanelSkeleton rows={4} /> : overviewPanel}
+        </div>
+      ) : (
+        <div role="tabpanel" id={panelId(`${activeGroup}Group`)} aria-labelledby={tabId(`${activeGroup}Group`)}>
+          {/* Secondary sub-nav + the group's primary action */}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div
+              className="flex flex-wrap gap-1"
+              role="tablist"
+              aria-orientation="horizontal"
+              aria-label={`${activeGroupLabel} sections`}
+            >
+              {groupLeaves.map((leaf) => {
+                const selected = activeLeaf === leaf.key;
+                const alarm = tabAlarms[leaf.key];
+                return (
+                  <button
+                    key={leaf.key}
+                    type="button"
+                    role="tab"
+                    id={tabId(leaf.key)}
+                    aria-controls={panelId(leaf.key)}
+                    aria-selected={selected}
+                    tabIndex={selected ? 0 : -1}
+                    onClick={() => setTab(leaf.key)}
+                    onKeyDown={(e) => handleLeafKeyDown(e, leaf.key)}
+                    className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors ${
+                      selected ? "bg-card text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
+                    }`}
+                  >
+                    {leaf.label}
+                    {alarm && (
+                      <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-xs font-semibold tabular-nums ${ALARM_TONE[alarm.tone]}`}>
+                        {alarm.count}
+                        <span className="sr-only"> {alarm.label}</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeGroup === "security" && canScan && onScan && (
+              <Button variant="outline" onClick={onScan} iconLeft={<ShieldCheckIcon className="size-4" />}>
+                Scan
+              </Button>
+            )}
+            {activeGroup === "deployments" && canDeploy && onDeploy && (
+              <Button
+                variant="primary"
+                onClick={onDeploy}
+                disabled={liveDeploy}
+                iconLeft={<RocketIcon className="size-4" />}
+              >
+                {liveDeploy ? "Deploying…" : "Deploy"}
+              </Button>
+            )}
+          </div>
+
+          {/* Active leaf content */}
           <div
             role="tabpanel"
-            id={panelId(activeMainTabSafe)}
-            aria-labelledby={tabId(activeMainTabSafe)}
+            id={panelId(activeLeaf ?? activeGroup)}
+            aria-labelledby={tabId(activeLeaf ?? activeGroup)}
             tabIndex={0}
-            className={`relative flex min-h-0 min-w-0 flex-1 flex-col${activeMainTabSafe === "overview" ? " pl-0 pr-2" : ""}`}
+            className="min-h-[360px]"
           >
-            {activeMainTabSafe === "overview" ? (
-              permissionsLoading ? (
-                <TextSkeleton lines={8} />
-              ) : (
-                <ErrorBoundary title="Couldn't load the overview">
-                  <Suspense fallback={<TextSkeleton lines={8} />}>
-                    <OverviewEditor
-                      project={project}
-                      editable={canEditOverview}
-                      onProjectUpdate={onProjectUpdate}
-                      clipOverflow={clipOverview}
-                    />
-                  </Suspense>
-                </ErrorBoundary>
-              )
-            ) : (
-              renderMainTabContent()
-            )}
-            {activeMainTabSafe === "overview" && overviewOverflows && overviewExpanded && (
-              <div className="flex justify-center pt-4 pb-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  iconLeft={<ChevronUpIcon className="size-3.5" />}
-                  onClick={() => {
-                    setOverviewExpanded(false);
-                    overviewClipRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-                  }}
-                  aria-expanded
-                >
-                  Show less
-                </Button>
-              </div>
-            )}
+            {renderLeafContent()}
           </div>
-          {clipOverview && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center bg-linear-to-t from-card via-card/85 to-transparent pt-16 pb-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="pointer-events-auto"
-                iconRight={<ChevronDownIcon className="size-3.5" />}
-                onClick={() => setOverviewExpanded(true)}
-                aria-expanded={false}
-              >
-                Show all
-              </Button>
-            </div>
-          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }
