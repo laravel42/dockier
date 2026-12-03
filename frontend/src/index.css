@@ -141,7 +141,7 @@
   --color-brand: var(--color-primary);
   --color-accent: var(--color-primary);
 
-  --font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-family: "adelphi-pe-variable", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-family);
   --font-display: var(--font-family);
   --font-heading: var(--font-family);
@@ -535,7 +535,7 @@ strong, b {
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
   --radius-card: calc(var(--radius) + 4px);
-  --font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-family: "adelphi-pe-variable", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-family);
   --font-display: var(--font-family);
   --font-mono: var(--font-family);
