@@ -25,7 +25,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/DropdownMenu";
-import { panelId, tabId, useTabListKeyboard } from "@/hooks/useTabListKeyboard";
+import { panelId, tabId } from "@/hooks/useTabListKeyboard";
+import SlidingTabs from "@/components/ui/SlidingTabs";
 import { useUrlSection } from "@/hooks/useUrlSection";
 import { TabPanelHeader } from "@/components/TabPanelHeader";
 import { getErrorMessage } from "@/utils/errors";
@@ -703,7 +704,6 @@ export default function ProjectObserveTab({ project }: Props) {
   const { has, loading: permissionsLoading } = usePermissions();
   const canManage = has("project:manage");
   const [activeSection, setActiveSection] = useUrlSection(SECTION_KEYS);
-  const handleSectionKeyDown = useTabListKeyboard(SECTION_KEYS, setActiveSection);
 
   if (permissionsLoading) return <PanelSkeleton />;
 
@@ -714,28 +714,16 @@ export default function ProjectObserveTab({ project }: Props) {
         description="Monitor heartbeats, logs, and deployment activity for this project."
       />
       {/* Section nav as a topbar */}
-      <div className="-mx-1 flex shrink-0 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden border-b border-border px-1 pb-2 scrollbar-hide" role="tablist" aria-label="Observe sections">
-        {SECTIONS.map((section) => (
-          <button
-            key={section.key}
-            type="button"
-            role="tab"
-            id={tabId(section.key)}
-            aria-controls={panelId(section.key)}
-            aria-selected={activeSection === section.key}
-            tabIndex={activeSection === section.key ? 0 : -1}
-            onClick={() => setActiveSection(section.key)}
-            onKeyDown={(e) => handleSectionKeyDown(e, section.key)}
-            className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-              activeSection === section.key
-                ? "bg-primary/10 text-text"
-                : "text-text-muted hover:bg-card/60 hover:text-text"
-            }`}
-          >
-            {section.label}
-          </button>
-        ))}
-      </div>
+      <SlidingTabs
+        variant="compact"
+        scrollable
+        bordered
+        tabs={SECTIONS}
+        activeKey={activeSection}
+        onChange={setActiveSection}
+        ariaLabel="Observe sections"
+        className="shrink-0"
+      />
 
       {/* Content area */}
       <div

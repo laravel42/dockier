@@ -339,7 +339,7 @@ The custom scrollbar thumb is the one radius exception: a 10px rail takes a 5px 
 
 ## Components
 
-The component register is **machined and compact**: nothing is larger than it needs to be, and every state change is a color shift. There are no transforms, no scaling, and no press animations anywhere in the system — `transition-colors` is the entire motion vocabulary for controls.
+The component register is **machined and compact**: nothing is larger than it needs to be, and almost every state change is a color shift. `transition-colors` is the motion vocabulary for control *states* — there is no scaling and no press animation on any control. The one sanctioned exception is the **sliding active-indicator**: a single out-of-flow pill that *translates* to the selected item rather than appearing, used by tab navigation (`SlidingTabs`) and the card/table view toggle (`ViewModeToggle`). It animates transform + width only (compositor, no reflow), runs ~200ms, and is switched off under reduced motion. It is a position change on an indicator, not a transform on the control itself — so the "state is color" rule still holds for the controls.
 
 ### Buttons
 
@@ -368,6 +368,10 @@ The component register is **machined and compact**: nothing is larger than it ne
 - **Idle:** Dimmed Bone text; hover fills to Raised Graphite and brightens text.
 - **Container:** Sticky 56px header, `bg-card/30` with `backdrop-blur`, `border-border/40` underline, horizontally scrollable nav strip with hidden scrollbars (`.scrollbar-hide`).
 
+#### Tabs — one primitive
+
+Every peer-tab navigation renders through **`components/ui/SlidingTabs.tsx`** — never hand-rolled. It owns the sliding active-indicator, APG keyboard support (arrows + Home/End, roving tabindex), and the `role="tablist"`/`tab` + `aria-selected`/`aria-controls` wiring; the caller renders only the `role="tabpanel"` and its content. The active tint *slides* to the selected tab. Three variants express hierarchy, not drift: `primary` (top-level pills, with a `border-b` divider — Settings sections, project primary tabs), `secondary` (quieter sub-nav pills — project group sub-nav), and `compact` (dense pills for a scrollable topbar — Observe, Processes). Binary icon pickers are the sibling pattern (`ViewModeToggle`); the deploy wizard's step bar is a progress stepper, not a tablist.
+
 ### Cards / Containers
 
 - **Corner style:** 12px (`rounded-lg`), the single most repeated composition being `rounded-lg border border-border bg-card`.
@@ -386,7 +390,7 @@ Global and deliberate: 10px wide, `thin` via `scrollbar-width`, thumb in ochre a
 
 ### Expanding Search Field
 
-`.input-enlarge-wrap` grows from 16rem to 22rem on `focus-within` over 0.32s with an overshoot easing (`cubic-bezier(0.34, 1.2, 0.64, 1)`) — the one place in the system where motion has personality. It is correctly disabled under `prefers-reduced-motion`, as is the 40s `marquee` animation. Any new motion must ship with the same guard.
+`.input-enlarge-wrap` grows from 16rem to 22rem on `focus-within` over 0.32s with an overshoot easing (`cubic-bezier(0.34, 1.2, 0.64, 1)`) — the one place where motion has *personality* (the sliding tab indicator is functional, not expressive). It is correctly disabled under `prefers-reduced-motion`, as is the 40s `marquee` animation. Any new motion must ship with the same guard.
 
 ## Do's and Don'ts
 
@@ -408,7 +412,7 @@ Global and deliberate: 10px wide, `thin` via `scrollbar-width`, thumb in ochre a
 - **Don't** intensify the atmosphere. The hatch stays at 1.5% and the glow at 7% — they are meant to be felt, not seen.
 - **Don't** reintroduce the legacy berry, dusk, cream, or seed scales as primary surfaces. They are severity and marketing accents only.
 - **Don't** use pill (`9999px`) or square (`0`) radii. Controls are 10px, containers are 12px.
-- **Don't** add transforms, scaling, or press animations to controls. State is communicated through color alone.
+- **Don't** add transforms, scaling, or press animations to controls — state is communicated through color. The lone exception is the sliding active-indicator behind tab/toggle selection (`SlidingTabs`, `ViewModeToggle`), which moves the *indicator*, not the control; don't hand-roll a new one — use the primitive.
 - **Don't** introduce a second typeface, including a monospace family for code. Code is distinguished by surface and token color.
 - **Don't** put Warm Bone text on an ochre fill — ochre carries Ink-on-Ochre (`oklch(0.18 0.01 50)`).
 - **Don't** invent a shadow utility. `shadow-lg`, `shadow-xl`, `shadow-md`, `shadow-sm` and ad-hoc values are banned; overlays use `shadow-(--shadow-overlay)` and nothing else.

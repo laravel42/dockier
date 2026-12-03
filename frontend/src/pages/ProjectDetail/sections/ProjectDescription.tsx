@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { RepoAnalysis, SensitiveField, Dependency } from "@/components/DeployWizard";
 import type { Scan } from "@/types/scan";
@@ -30,7 +30,8 @@ import {
 } from "../settings/settingsNav";
 import { usePermissions } from "@/context/PermissionsContext";
 import type { PermissionKey } from "@/config/permissions";
-import { panelId, tabId, useTabListKeyboard } from "@/hooks/useTabListKeyboard";
+import { panelId, tabId } from "@/hooks/useTabListKeyboard";
+import SlidingTabs from "@/components/ui/SlidingTabs";
 import { FileTextIcon, KeyRoundIcon, UserIcon, CreditCardIcon, LockKeyholeIcon, HeartPulseIcon, MapPinIcon, SettingsIcon, CircleHelpIcon, ShieldCheckIcon } from "lucide-react";
 import Button from "@/components/ui/Button";
 import RocketIcon from "@/components/icons/outlined/RocketIcon";
@@ -106,6 +107,16 @@ const ALARM_TONE = {
   caution: "border-caution-line bg-caution-surface text-caution-ink",
   warning: "border-warning-line bg-warning-surface text-warning-ink",
 } as const;
+
+/** The count pill shown on a tab that has an open alarm (shared by both tab rows). */
+function AlarmBadge({ alarm }: { alarm: Alarm }) {
+  return (
+    <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-xs font-semibold tabular-nums ${ALARM_TONE[alarm.tone]}`}>
+      {alarm.count}
+      <span className="sr-only"> {alarm.label}</span>
+    </span>
+  );
+}
 
 interface LeafTab {
   key: string;
@@ -845,35 +856,8 @@ export default function ProjectDescription({
     [visibleLeaves, setTab],
   );
 
-  const visibleGroupKeys = useMemo(() => visibleGroups.map((g) => g.key), [visibleGroups]);
-  const groupLeafKeys = useMemo(() => groupLeaves.map((l) => l.key), [groupLeaves]);
-  const handleGroupKeyDown = useTabListKeyboard(visibleGroupKeys, activateGroup, "horizontal");
-  const handleLeafKeyDown = useTabListKeyboard(groupLeafKeys, setTab, "horizontal");
-
-  // Measure the active primary tab so its background can slide to it rather than
-  // just appear. Observing the bar catches wrapping and resize; observing the
-  // active tab catches its own width changes (e.g. the Security badge arriving).
-  const tabBarRef = useRef<HTMLDivElement>(null);
-  const [tabInd, setTabInd] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
-  useLayoutEffect(() => {
-    const bar = tabBarRef.current;
-    if (!bar) return;
-    const active = bar.querySelector<HTMLElement>(`#${CSS.escape(tabId(`${activeGroup}Group`))}`);
-    if (!active) {
-      setTabInd(null);
-      return;
-    }
-    const measure = () => {
-      const b = bar.getBoundingClientRect();
-      const a = active.getBoundingClientRect();
-      setTabInd({ left: a.left - b.left, top: a.top - b.top, width: a.width, height: a.height });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(bar);
-    ro.observe(active);
-    return () => ro.disconnect();
-  }, [activeGroup, visibleGroups.length]);
+  // The primary tab-bar's sliding indicator and keyboard navigation now live in
+  // the shared <SlidingTabs/> below.
 
   // Once the inputs that decide visibility have arrived, repair a URL that
   // points at a leaf this viewer cannot see — rewriting to where it resolved,
@@ -1062,50 +1046,19 @@ export default function ProjectDescription({
         four stable destinations. Primary tab/panel ids are namespaced because a
         group key ("security") can equal a leaf key.
       */}
-      <div
-        ref={tabBarRef}
-        className="relative mb-6 flex flex-wrap gap-2 border-b border-border pb-3"
-        role="tablist"
-        aria-label="Project sections"
-      >
-        {/* Sliding active background — transform (compositor) with a one-shot
-            width change on an out-of-flow element, so no reflow of the tabs. */}
-        {tabInd && (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute left-0 top-0 rounded-md bg-primary-500/10 transition-[transform,width] duration-200 ease-out motion-reduce:transition-none"
-            style={{ transform: `translate(${tabInd.left}px, ${tabInd.top}px)`, width: tabInd.width, height: tabInd.height }}
-          />
-        )}
-        {visibleGroups.map((group) => {
-          const selected = activeGroup === group.key;
+      <SlidingTabs
+        variant="primary"
+        tabs={visibleGroups.map((group) => {
           const alarm = group.key === "security" ? tabAlarms.security : undefined;
-          return (
-            <button
-              key={group.key}
-              type="button"
-              role="tab"
-              id={tabId(`${group.key}Group`)}
-              aria-controls={panelId(`${group.key}Group`)}
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => activateGroup(group.key)}
-              onKeyDown={(e) => handleGroupKeyDown(e, group.key)}
-              className={`relative z-10 inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition-colors ${
-                selected ? "text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
-              }`}
-            >
-              {group.label}
-              {alarm && (
-                <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-xs font-semibold tabular-nums ${ALARM_TONE[alarm.tone]}`}>
-                  {alarm.count}
-                  <span className="sr-only"> {alarm.label}</span>
-                </span>
-              )}
-            </button>
-          );
+          return { key: group.key, label: group.label, badge: alarm ? <AlarmBadge alarm={alarm} /> : undefined };
         })}
-      </div>
+        activeKey={activeGroup}
+        onChange={activateGroup}
+        ariaLabel="Project sections"
+        className="mb-6"
+        tabIdFor={(k) => tabId(`${k}Group`)}
+        panelIdFor={(k) => panelId(`${k}Group`)}
+      />
 
       {activeGroup === "overview" ? (
         <div role="tabpanel" id={panelId("overviewGroup")} aria-labelledby={tabId("overviewGroup")} tabIndex={0}>
@@ -1115,41 +1068,16 @@ export default function ProjectDescription({
         <div role="tabpanel" id={panelId(`${activeGroup}Group`)} aria-labelledby={tabId(`${activeGroup}Group`)}>
           {/* Secondary sub-nav + the group's primary action */}
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div
-              className="flex flex-wrap gap-1"
-              role="tablist"
-              aria-orientation="horizontal"
-              aria-label={`${activeGroupLabel} sections`}
-            >
-              {groupLeaves.map((leaf) => {
-                const selected = activeLeaf === leaf.key;
+            <SlidingTabs
+              variant="secondary"
+              tabs={groupLeaves.map((leaf) => {
                 const alarm = tabAlarms[leaf.key];
-                return (
-                  <button
-                    key={leaf.key}
-                    type="button"
-                    role="tab"
-                    id={tabId(leaf.key)}
-                    aria-controls={panelId(leaf.key)}
-                    aria-selected={selected}
-                    tabIndex={selected ? 0 : -1}
-                    onClick={() => setTab(leaf.key)}
-                    onKeyDown={(e) => handleLeafKeyDown(e, leaf.key)}
-                    className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors ${
-                      selected ? "bg-card text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
-                    }`}
-                  >
-                    {leaf.label}
-                    {alarm && (
-                      <span className={`shrink-0 rounded-sm border px-1.5 py-0.5 text-xs font-semibold tabular-nums ${ALARM_TONE[alarm.tone]}`}>
-                        {alarm.count}
-                        <span className="sr-only"> {alarm.label}</span>
-                      </span>
-                    )}
-                  </button>
-                );
+                return { key: leaf.key, label: leaf.label, badge: alarm ? <AlarmBadge alarm={alarm} /> : undefined };
               })}
-            </div>
+              activeKey={activeLeaf ?? ""}
+              onChange={setTab}
+              ariaLabel={`${activeGroupLabel} sections`}
+            />
 
             {activeGroup === "security" && canScan && onScan && (
               <Button variant="outline" onClick={onScan} iconLeft={<ShieldCheckIcon className="size-4" />}>
