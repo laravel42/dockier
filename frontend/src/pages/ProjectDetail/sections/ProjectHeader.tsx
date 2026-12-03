@@ -95,12 +95,32 @@ export default function ProjectHeader({
                     cancelEditing();
                   }
                 }}
-                className={`${typePageTitle} min-w-0 max-w-md bg-transparent border-b border-primary-500 outline-none pb-0.5`}
+                /*
+                  Match the <h1> exactly so the text does not resize on edit: the
+                  h1's size comes from an unlayered `h1` base rule (22px / 1.02),
+                  which beats typePageTitle's text-xl — so set those values here
+                  rather than reuse typePageTitle. rounded-none removes the focus
+                  ring's border-radius so the bottom border stays a straight line.
+                */
+                /*
+                  Pin the height to the h1's exact box — line-height (1.375rem ×
+                  1.02) + pb-0.5 + 1px border — because a bare <input> reserves
+                  more line-box height than an <h1> with the same font, which
+                  would make it taller and shift the layout on edit.
+                */
+                style={{ height: "calc(1.375rem * 1.02 + 0.125rem + 1px)" }}
+                className="box-border min-w-0 max-w-md rounded-none border-b border-primary-500 bg-transparent pb-0.5 font-display text-[1.375rem] font-semibold leading-[1.02] tracking-[-0.035em] text-foreground outline-none"
                 aria-label="Project name"
               />
             ) : (
               <div className="flex items-center gap-1.5 min-w-0 group">
-                <h1 className={`${typePageTitle} truncate`}>{project.name}</h1>
+                {/*
+                  Reserve the edit input's bottom border + padding here (as a
+                  transparent border) so entering edit mode only changes the
+                  border colour, never the box height — no layout shift of the
+                  "Created" line or the avatar below/beside it.
+                */}
+                <h1 className={`${typePageTitle} truncate border-b border-transparent pb-0.5`}>{project.name}</h1>
                 {liveDeploy && (
                   /*
                     Beside the name, not inside the deploy panel: the point is that

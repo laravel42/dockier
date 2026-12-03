@@ -622,6 +622,15 @@ strong, b {
 @layer base {
   html {
     font-family: var(--font-family);
+    /*
+     * Always reserve the vertical scrollbar track so content never shifts
+     * horizontally when a page — e.g. a project tab — grows past the viewport
+     * and the scrollbar appears or leaves. `scrollbar-gutter: stable` would be
+     * the modern way, but Chrome ignores it once `::-webkit-scrollbar` is
+     * styled (as it is here), so overflow-y: scroll is used instead. The
+     * scrollbar itself stays thin and subtle via the ::-webkit-scrollbar rules.
+     */
+    overflow-y: scroll;
   }
 
   * {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo, lazy, Suspense, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { RepoAnalysis, SensitiveField, Dependency } from "@/components/DeployWizard";
 import type { Scan } from "@/types/scan";
@@ -850,6 +850,31 @@ export default function ProjectDescription({
   const handleGroupKeyDown = useTabListKeyboard(visibleGroupKeys, activateGroup, "horizontal");
   const handleLeafKeyDown = useTabListKeyboard(groupLeafKeys, setTab, "horizontal");
 
+  // Measure the active primary tab so its background can slide to it rather than
+  // just appear. Observing the bar catches wrapping and resize; observing the
+  // active tab catches its own width changes (e.g. the Security badge arriving).
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const [tabInd, setTabInd] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const bar = tabBarRef.current;
+    if (!bar) return;
+    const active = bar.querySelector<HTMLElement>(`#${CSS.escape(tabId(`${activeGroup}Group`))}`);
+    if (!active) {
+      setTabInd(null);
+      return;
+    }
+    const measure = () => {
+      const b = bar.getBoundingClientRect();
+      const a = active.getBoundingClientRect();
+      setTabInd({ left: a.left - b.left, top: a.top - b.top, width: a.width, height: a.height });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(bar);
+    ro.observe(active);
+    return () => ro.disconnect();
+  }, [activeGroup, visibleGroups.length]);
+
   // Once the inputs that decide visibility have arrived, repair a URL that
   // points at a leaf this viewer cannot see — rewriting to where it resolved,
   // without leaving a dead history entry.
@@ -1038,10 +1063,20 @@ export default function ProjectDescription({
         group key ("security") can equal a leaf key.
       */}
       <div
-        className="mb-6 flex flex-wrap gap-2 border-b border-border pb-3"
+        ref={tabBarRef}
+        className="relative mb-6 flex flex-wrap gap-2 border-b border-border pb-3"
         role="tablist"
         aria-label="Project sections"
       >
+        {/* Sliding active background — transform (compositor) with a one-shot
+            width change on an out-of-flow element, so no reflow of the tabs. */}
+        {tabInd && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-0 top-0 rounded-md bg-primary-500/10 transition-[transform,width] duration-200 ease-out motion-reduce:transition-none"
+            style={{ transform: `translate(${tabInd.left}px, ${tabInd.top}px)`, width: tabInd.width, height: tabInd.height }}
+          />
+        )}
         {visibleGroups.map((group) => {
           const selected = activeGroup === group.key;
           const alarm = group.key === "security" ? tabAlarms.security : undefined;
@@ -1056,8 +1091,8 @@ export default function ProjectDescription({
               tabIndex={selected ? 0 : -1}
               onClick={() => activateGroup(group.key)}
               onKeyDown={(e) => handleGroupKeyDown(e, group.key)}
-              className={`inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition-colors ${
-                selected ? "bg-primary-500/10 text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
+              className={`relative z-10 inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium transition-colors ${
+                selected ? "text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
               }`}
             >
               {group.label}
