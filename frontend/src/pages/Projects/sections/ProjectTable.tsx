@@ -79,7 +79,7 @@ export default function ProjectTable({
       {sorted.map((p) => (
         <tr key={p.id} onClick={() => onSelect(p.id)} className={tableRowCls}>
           <td className={`${tableCellCls} font-medium`}>
-            <Link to={`/projects/${p.id}`} onClick={(e) => e.stopPropagation()} className={tableRowLinkCls}>
+            <Link to={`/projects/${p.id}`} onClick={(e) => e.stopPropagation()} className={`${tableRowLinkCls} text-base`}>
               {p.name}
             </Link>
             <div className="mt-1 flex items-center gap-2 min-w-0 text-xs font-normal text-text-muted">

@@ -238,7 +238,7 @@ function commitRow(commit: CommitInfo): ReactNode {
         <span className="size-6 shrink-0 rounded-full bg-muted" aria-hidden />
       )}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm text-text">{message}</div>
+        <div className="truncate text-base text-text">{message}</div>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-text-muted">
           <span className="font-mono text-primary-500">{commit.shortHash || commit.hash.slice(0, 7)}</span>
           <span aria-hidden>·</span>
@@ -263,7 +263,7 @@ function issueRow(issue: RepoIssue, onClick: (issue: RepoIssue) => void): ReactN
     <button type="button" onClick={() => onClick(issue)} className="flex w-full items-center gap-3 rounded-md py-2 text-left transition-colors hover:bg-card/50">
       <CircleAlertIcon className="size-4 shrink-0 text-success-ink" aria-hidden />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm text-text">{issue.title}</div>
+        <div className="truncate text-base text-text">{issue.title}</div>
         <div className="mt-0.5 text-xs text-text-muted">
           #{issue.number} · opened {timeAgo(issue.createdAt)}{issue.author ? ` · ${issue.author}` : ""}
         </div>
@@ -283,7 +283,7 @@ function prRow(pr: RepoPullRequest, onClick: (pr: RepoPullRequest) => void): Rea
     <button type="button" onClick={() => onClick(pr)} className="flex w-full items-center gap-3 rounded-md py-2 text-left transition-colors hover:bg-card/50">
       <GitBranchIcon className="size-4 shrink-0 text-primary-500" aria-hidden />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm text-text">{pr.title}</div>
+        <div className="truncate text-base text-text">{pr.title}</div>
         <div className="mt-0.5 text-xs text-text-muted">
           #{pr.number} · opened {timeAgo(pr.createdAt)}{pr.author ? ` · ${pr.author}` : ""}
         </div>
@@ -332,7 +332,7 @@ function ActivitySection<T>({ title, items, loading, error, emptyText, rowKey, r
         ) : error ? (
           <p className="py-1 text-sm text-danger-500">{error}</p>
         ) : total === 0 ? (
-          <p className="py-1 text-sm text-text-muted">{emptyText}</p>
+          <p className="py-1 text-base text-text-muted">{emptyText}</p>
         ) : (
           <div className="flex flex-col divide-y divide-border/30">
             {shown.map((item) => (

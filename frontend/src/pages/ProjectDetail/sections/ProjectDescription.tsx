@@ -295,7 +295,7 @@ function SqlDropzone({ onParsed, onAiResult, projectId }: { onParsed: (data: Sen
         }`}
       >
         <FileTextIcon className="mx-auto mb-3 size-7 text-text-muted" aria-hidden />
-        <p className="text-sm font-medium text-text mb-1">Drop your schema.sql here</p>
+        <p className="text-base font-medium text-text mb-1">Drop your schema.sql here</p>
         <p className="text-xs text-text-muted mb-3">or click to browse</p>
         <p className="text-xs text-text-muted">Accepts .sql files</p>
         <input
