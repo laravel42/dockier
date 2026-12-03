@@ -14,6 +14,8 @@ export const PERMISSIONS = {
   PROJECT_CREATE: "project:create",
   PROJECT_MANAGE: "project:manage",
   PROJECT_DELETE: "project:delete",
+  // Workspace (the layer between an organization and its projects)
+  WORKSPACE_MANAGE: "workspace:manage",
 
   // Deploy
   DEPLOY_VIEW: "deploy:view",
@@ -83,6 +85,8 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   { key: PERMISSIONS.PROJECT_CREATE, resource: "project", action: "create", description: "Create new projects" },
   { key: PERMISSIONS.PROJECT_MANAGE, resource: "project", action: "manage", description: "Update project settings and configuration" },
   { key: PERMISSIONS.PROJECT_DELETE, resource: "project", action: "delete", description: "Delete projects" },
+  // Workspace
+  { key: PERMISSIONS.WORKSPACE_MANAGE, resource: "workspace", action: "manage", description: "Create, rename, and delete workspaces" },
 
   // Deploy
   { key: PERMISSIONS.DEPLOY_VIEW, resource: "deploy", action: "view", description: "View deployments and their status" },

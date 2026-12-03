@@ -61,6 +61,7 @@ const TEST_PROJECT_ID = "a1b2c3d4-1234-4abc-8def-aaaaaaaaaaaa";
 
 const MOCK_PROJECT = {
   id: TEST_PROJECT_ID,
+  workspaceId: "f1e2d3c4-1234-4abc-8def-bbbbbbbbbbbb",
   name: "my-app",
   repository: "acme/my-app",
   branch: "main",

@@ -10,9 +10,14 @@ import { generateDeployHookToken } from "../../deploy/domain/deploy-hook.js";
 import { rowToProject } from "./mappers.js";
 import { saveWpConfig, generateWpConfig } from "./wp-config.js";
 import { gitConnectionBelongsToTenant } from "../../../shared/service-clients/tenant-ownership.js";
+import { assertWorkspaceInTenant } from "./workspaces.js";
 
 export const ProjectsError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal" | "service_unavailable">("ProjectsError");
 export type ProjectsError = InstanceType<typeof ProjectsError>;
+
+/** Every column `rowToProject` reads. One constant so a new column cannot reach one query and miss another. */
+const PROJECT_COLUMNS =
+  "id,name,repository,branch,connection_id,platform,source_type,template,config,settings,infra_state,workspace_id,created_at";
 /** A project must not point at another tenant's git connection: push-to-deploy clones with it. */
 async function assertConnectionOwned(connectionId: string | undefined, tenantId: string): Promise<void> {
   if (!(await gitConnectionBelongsToTenant(connectionId, tenantId))) {
@@ -128,6 +133,8 @@ function withDeployHookToken(settings: Record<string, unknown>): Record<string, 
 
 export interface CreateProjectParams {
   tenantId: string;
+  /** The workspace the project belongs to. Null only for a tenant with no workspace row. */
+  workspaceId: string | null;
   name: string;
   repository: string;
   branch: string;
@@ -149,6 +156,7 @@ export async function createProject(params: CreateProjectParams) {
   const payload = {
     id,
     organization_id: tenantId,
+    workspace_id: params.workspaceId,
     name,
     repository,
     branch,
@@ -214,7 +222,7 @@ export async function getProject(projectId: string, tenantId: string) {
   const [projectResult, commit] = await Promise.all([
     supabaseAdmin
       .from("projects")
-      .select("id,name,repository,branch,connection_id,platform,source_type,template,config,settings,infra_state,created_at")
+      .select(PROJECT_COLUMNS)
       .eq("id", projectId)
       .eq("organization_id", tenantId)
       .single(),
@@ -227,14 +235,24 @@ export async function getProject(projectId: string, tenantId: string) {
   return rowToProject(project, commit);
 }
 
-export async function listProjects(tenantId: string, params?: { limit?: number; offset?: number; search?: string }) {
+export async function listProjects(
+  tenantId: string,
+  params?: { limit?: number; offset?: number; search?: string; workspaceId?: string | null },
+) {
   const { limit, offset } = normalizePagination({ limit: params?.limit ?? 50, offset: params?.offset });
 
   let query = supabaseAdmin
     .from("projects")
-    .select("id,name,repository,branch,connection_id,platform,source_type,template,config,settings,infra_state,created_at", { count: "exact" })
+    .select(PROJECT_COLUMNS, { count: "exact" })
     .eq("organization_id", tenantId)
     .order("created_at", { ascending: false });
+
+  // The one place a workspace divides anything. A tenant with no workspace row
+  // (resolveWorkspaceId returned null) keeps seeing all of its projects rather
+  // than an empty list.
+  if (params?.workspaceId) {
+    query = query.eq("workspace_id", params.workspaceId);
+  }
 
   if (params?.search) {
     // The UI promises "Search by name or repository".
@@ -256,6 +274,8 @@ export async function listProjects(tenantId: string, params?: { limit?: number; 
 export interface UpdateProjectParams {
   projectId: string;
   tenantId: string;
+  /** Move the project to another workspace of the same tenant. */
+  workspaceId?: string;
   name?: string;
   repository?: string;
   branch?: string;
@@ -292,6 +312,13 @@ export async function updateProject(params: UpdateProjectParams) {
     await assertConnectionOwned(params.connectionId, tenantId);
     updates.connection_id = params.connectionId;
   }
+  if (params.workspaceId !== undefined) {
+    // Moving a project between workspaces is one column: nothing about its
+    // infrastructure, deploys or scans is workspace-scoped (they hang off
+    // project_id). The target must belong to the same tenant.
+    await assertWorkspaceInTenant(params.workspaceId, tenantId);
+    updates.workspace_id = params.workspaceId;
+  }
   if (params.platform !== undefined) updates.platform = params.platform;
   if (params.sourceType !== undefined) updates.source_type = params.sourceType;
   if (params.template !== undefined) updates.template = params.template;
@@ -315,7 +342,7 @@ export async function updateProject(params: UpdateProjectParams) {
     .update(updates)
     .eq("id", projectId)
     .eq("organization_id", tenantId)
-    .select("id,name,repository,branch,connection_id,platform,source_type,template,config,settings,infra_state,created_at")
+    .select(PROJECT_COLUMNS)
     .single();
   const updated = unwrapQuery(data, error, ProjectsError, {
     notFoundMsg: "Project not found",

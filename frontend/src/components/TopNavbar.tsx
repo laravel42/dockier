@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useState, type ReactNode } from "react";
 import { useAuth } from "../context/AuthContext";
 import AppBrand from "./AppBrand";
+import WorkspaceSwitcher from "./WorkspaceSwitcher";
 import {
   type NavIconName,
   type NavItemConfig,
@@ -89,7 +90,16 @@ export default function TopNavbar() {
   return (
     <header className="sticky top-0 z-40 shrink-0 border-b border-border/40 bg-card/30 backdrop-blur supports-backdrop-filter:bg-card/60">
       <div className="mx-auto grid h-14 w-full max-w-[1600px] grid-cols-[1fr_auto] items-center lg:grid-cols-[1fr_auto_1fr] gap-3 px-4 sm:gap-4 sm:px-6 lg:px-8">
-        <AppBrand size="sm" className="justify-self-start" />
+        {/* Brand + workspace switcher share the grid's left 1fr cell. min-w-0 so a
+            long workspace name truncates instead of pushing the centred nav. */}
+        <div className="flex min-w-0 items-center gap-2 justify-self-start">
+          <AppBrand size="sm" />
+          {/* Below sm the row already holds the brand, the menu button and the
+              profile avatar; the switcher moves into the drawer instead. */}
+          <div className="hidden min-w-0 sm:block">
+            <WorkspaceSwitcher />
+          </div>
+        </div>
 
         <nav
           className="hidden min-w-0 items-center justify-center gap-1 overflow-x-auto scrollbar-hide lg:flex"
@@ -176,6 +186,9 @@ export default function TopNavbar() {
                 <DrawerTitle>Menu</DrawerTitle>
               </DrawerHeader>
               <DrawerBody>
+                <div className="border-b border-border/40 p-3 sm:hidden">
+                  <WorkspaceSwitcher variant="drawer" onNavigate={() => setMenuOpen(false)} />
+                </div>
                 <nav className="flex flex-col gap-1 p-3" aria-label="Main navigation">
                   {visibleNavItems.map((item) => (
                     <MobileNavItem

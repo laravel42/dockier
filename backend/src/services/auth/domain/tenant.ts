@@ -3,6 +3,7 @@ import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
 import { throwOnError, throwOnMutationError } from "../../../shared/supabase/query.js";
 import { invalidatePermissionCache } from "../../../shared/permissions/authorization.js";
 import { seedDefaultRoles } from "../../roles/seed.js";
+import { createDefaultWorkspace } from "../../projects/domain/workspaces.js";
 import { signTenantToken } from "./session.js";
 import { slugifyTenant } from "./registration.js";
 import { emit } from "../../../shared/events.js";
@@ -34,6 +35,9 @@ export async function createTenant(params: CreateTenantParams): Promise<CreateTe
   if (orgError || !org) throw new TenantError("Unable to create tenant", "bad_request", orgError);
 
   const { adminRoleId } = await seedDefaultRoles(org.id);
+  // Every organization needs a workspace from its first request: it is where a
+  // project goes when the client sends no X-Workspace-Id.
+  await createDefaultWorkspace(org.id, userId);
 
   const { error: membershipError } = await supabaseAdmin.from("organization_memberships").insert({
     organization_id: org.id,

@@ -7,6 +7,7 @@
 
 export type {
   Project,
+  Workspace,
   ProjectSourceType,
   ProjectTemplate,
   ProjectConfig,

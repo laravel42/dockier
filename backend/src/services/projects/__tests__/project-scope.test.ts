@@ -93,7 +93,7 @@ describe("project git connection", () => {
       const chain: Record<string, unknown> = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: null, error: null }) };
       return chain;
     });
-    await expect(createProject({ tenantId: TEST_TENANT_ID, name: "x", repository: "a/b", branch: "main", connectionId: "conn-theirs" }))
+    await expect(createProject({ tenantId: TEST_TENANT_ID, workspaceId: null, name: "x", repository: "a/b", branch: "main", connectionId: "conn-theirs" }))
       .rejects.toMatchObject({ code: "bad_request", message: "Git connection not found" });
   });
 });

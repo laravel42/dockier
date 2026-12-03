@@ -17,11 +17,12 @@ function toInfraState(value: string | null | undefined): InfraState {
 
 export function rowToProject(
   row: Pick<ProjectRow, "id" | "name" | "repository" | "branch" | "connection_id" | "platform" | "source_type" | "template" | "config" | "settings" | "created_at"> &
-    Partial<Pick<ProjectRow, "infra_state">>,
+    Partial<Pick<ProjectRow, "infra_state" | "workspace_id">>,
   lastCommitHash = "",
 ) {
   return {
     id: row.id,
+    workspaceId: row.workspace_id ?? "",
     name: row.name,
     repository: row.repository,
     branch: row.branch,

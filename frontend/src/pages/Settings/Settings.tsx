@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useTabListKeyboard, panelId, tabId } from "@/hooks/useTabListKeyboard";
+import { useUrlSection } from "@/hooks/useUrlSection";
 import { usePermissions } from "@/context/PermissionsContext";
 import PageHeader from "@/components/ui/PageHeader";
 import { SettingsTabsSkeleton, SettingsFormCardsSkeleton } from "./components/SettingsSkeletons";
 import ProfileTab from "./sections/ProfileTab";
 import UsersTab from "./sections/UsersTab";
+import WorkspacesTab from "./sections/WorkspacesTab";
 import RolesTab from "./sections/RolesTab";
 import ProvidersTab from "./sections/ProvidersTab";
 import SshKeysTab from "./sections/SshKeysTab";
@@ -13,15 +15,15 @@ import NotificationChannelsTab from "./sections/NotificationChannelsTab";
 import IntegrationsTab from "./sections/IntegrationsTab";
 import SecurityRulesTab from "./sections/SecurityRulesTab";
 
-type Tab = "profile" | "users" | "roles" | "providers" | "ssh-keys" | "source-control" | "channels" | "integrations" | "security-rules";
+type Tab = "profile" | "workspaces" | "users" | "roles" | "providers" | "ssh-keys" | "source-control" | "channels" | "integrations" | "security-rules";
 
 export default function Settings() {
   const { has, loading } = usePermissions();
-  const [tab, setTab] = useState<Tab>("profile");
 
   const tabs: Array<{ key: Tab; label: string; visible: boolean }> = useMemo(
     () => [
       { key: "profile", label: "Profile", visible: true },
+      { key: "workspaces", label: "Workspaces", visible: has("project:view") },
       { key: "users", label: "Users", visible: has("user:view") || has("user:manage") },
       { key: "roles", label: "Roles", visible: has("role:view") || has("role:manage") },
       { key: "providers", label: "Providers", visible: has("credential:view") || has("credential:manage") },
@@ -35,15 +37,13 @@ export default function Settings() {
   );
 
   const visibleTabs = useMemo(() => tabs.filter((t) => t.visible), [tabs]);
-  const activeTab = visibleTabs.some((t) => t.key === tab) ? tab : (visibleTabs[0]?.key ?? "profile");
   const visibleTabKeys = useMemo(() => visibleTabs.map((t) => t.key), [visibleTabs]);
+  // In the URL, not component state: a settings section is then an address you can
+  // link to (`/settings?tab=workspaces`) — which is what "Manage workspaces" in the
+  // workspace switcher needs. The hook falls back to the first visible tab and
+  // corrects the URL when the value is unknown or the tab is hidden by permissions.
+  const [activeTab, setTab] = useUrlSection<Tab>(visibleTabKeys, "tab");
   const handleTabKeyDown = useTabListKeyboard(visibleTabKeys, setTab);
-
-  useEffect(() => {
-    if (!visibleTabs.some((t) => t.key === tab)) {
-      setTab(visibleTabs[0]?.key ?? "profile");
-    }
-  }, [tab, visibleTabs]);
 
   if (loading) {
     return (
@@ -83,6 +83,7 @@ export default function Settings() {
       </div>
       <div role="tabpanel" id={panelId(activeTab)} aria-labelledby={tabId(activeTab)}>
         {activeTab === "profile" && <ProfileTab />}
+        {activeTab === "workspaces" && <WorkspacesTab />}
         {activeTab === "users" && <UsersTab />}
         {activeTab === "roles" && <RolesTab />}
         {activeTab === "providers" && <ProvidersTab />}

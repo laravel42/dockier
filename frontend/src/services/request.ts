@@ -1,4 +1,4 @@
-import { clearSession, getToken, notifySessionExpired } from "./session";
+import { clearSession, getToken, getWorkspaceId, notifySessionExpired } from "./session";
 import { ApiError } from "./api-error";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "";
@@ -47,12 +47,16 @@ export async function request<T>(
   const canRetry = !noRetry && RETRYABLE_METHODS.has(method);
 
   const token = getToken();
+  // The workspace the user has selected. Only the project list and create paths
+  // read it server-side; everything else is organization-scoped as before.
+  const workspaceId = getWorkspaceId();
   // For FormData bodies, let the browser set Content-Type (including the
   // multipart boundary). Only default to JSON for other (string) bodies.
   const isFormData = fetchOptions.body instanceof FormData;
   const headers: Record<string, string> = {
     ...(fetchOptions.body && !isFormData ? { "Content-Type": "application/json" } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(workspaceId ? { "X-Workspace-Id": workspaceId } : {}),
     ...(fetchOptions.headers as Record<string, string>),
   };
 

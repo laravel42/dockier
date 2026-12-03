@@ -45,8 +45,18 @@ export const projectSettingsSchema = z.object({
 
 export const infraStateSchema = z.enum(["none", "live", "torn_down"]);
 
+export const workspaceSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  slug: z.string(),
+  isDefault: z.boolean(),
+  createdAt: z.string(),
+});
+
 export const projectSchema = z.object({
   id: z.uuid(),
+  /** Empty only for a legacy project whose organization had no workspace at backfill time. */
+  workspaceId: z.string(),
   name: z.string(),
   repository: z.string(),
   branch: z.string(),

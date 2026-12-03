@@ -113,10 +113,28 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["roles"]["Row"]>;
         Relationships: [];
       };
+      workspaces: {
+        Row: {
+          id: string;
+          organization_id: string;
+          name: string;
+          slug: string;
+          is_default: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string | null;
+        };
+        Insert: Partial<Database["public"]["Tables"]["workspaces"]["Row"]> &
+          Pick<Database["public"]["Tables"]["workspaces"]["Row"], "organization_id" | "name" | "slug">;
+        Update: Partial<Database["public"]["Tables"]["workspaces"]["Row"]>;
+        Relationships: [];
+      };
       projects: {
         Row: {
           id: string;
           organization_id: string | null;
+          /** The workspace the project belongs to. Nullable like organization_id — see migration 0098. */
+          workspace_id: string | null;
           name: string;
           repository: string;
           branch: string;

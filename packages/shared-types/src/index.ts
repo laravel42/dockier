@@ -10,6 +10,7 @@ export type { PaginationMeta } from "./pagination.js";
 
 export type {
   Project,
+  Workspace,
   ProjectSourceType,
   ProjectTemplate,
   ProjectConfig,

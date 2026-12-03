@@ -155,6 +155,17 @@ async function main() {
     .eq("user_id", userId);
   if (roleAssignError) throw roleAssignError;
 
+  // 6. Default workspace — where a project goes when the client sends no
+  // X-Workspace-Id. Upsert on the (organization_id, slug) unique index so
+  // re-running the seeder does not fail.
+  const { error: workspaceError } = await supabase
+    .from("workspaces")
+    .upsert(
+      { organization_id: org.id, name: "Default", slug: "default", is_default: true, created_by: userId },
+      { onConflict: "organization_id,slug" },
+    );
+  if (workspaceError) throw workspaceError;
+
   console.log("Admin seeder completed.");
   console.log(`Auth user: ${userId} (${wasCreated ? "created" : "existing"})`);
   console.log(`Organization: ${org.slug} (${org.id})`);

@@ -45,8 +45,19 @@ export interface ProjectSettings {
   [key: string]: unknown;
 }
 
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  /** The workspace a project lands in when the client sends no active workspace. */
+  isDefault: boolean;
+  createdAt: string;
+}
+
 export interface Project {
   id: string;
+  /** The workspace that holds the project. Empty for a legacy project the 0098 backfill could not place. */
+  workspaceId?: string;
   name: string;
   repository: string;
   branch: string;

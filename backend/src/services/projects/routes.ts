@@ -28,6 +28,8 @@ import { registerTagRoutes } from "./routes/tags.js";
 import { registerEnvRoutes } from "./routes/env.js";
 import { registerPushToDeployRoutes } from "./routes/push-to-deploy.js";
 import { registerWpConfigRoutes } from "./routes/wp-config.js";
+import { registerWorkspaceRoutes } from "./routes/workspaces.js";
+import { resolveWorkspaceId } from "../../shared/http/workspace-scope.js";
 
 /**
  * `settings.deployHookToken` is the credential of the deploy hook URL, and `project:view` is
@@ -76,6 +78,7 @@ export async function registerProjectsRoutes(app: FastifyInstance) {
       const auth = getResolvedAuth(request);
       const project = await createProject({
         tenantId: auth.tenantId,
+        workspaceId: await resolveWorkspaceId(request),
         ...request.body,
       });
       // Warm analysis_cache now so the badge and deploy-wizard read paths never
@@ -135,7 +138,12 @@ export async function registerProjectsRoutes(app: FastifyInstance) {
     async (request) => {
       const auth = getResolvedAuth(request);
       const { limit, offset, search } = request.query;
-      const result = await listProjects(auth.tenantId, { limit, offset, search });
+      const result = await listProjects(auth.tenantId, {
+        limit,
+        offset,
+        search,
+        workspaceId: await resolveWorkspaceId(request),
+      });
       const canManage = auth.permissions.includes(PERMISSIONS.PROJECT_MANAGE);
       const projects = result.projects.map((p) => hideHookTokenFromViewers(p, canManage));
       return paginatedResponse("projects", projects, result.total, limit, offset);
@@ -158,6 +166,7 @@ export async function registerProjectsRoutes(app: FastifyInstance) {
           platform: z.string().optional(),
           sourceType: z.string().optional(),
           template: z.string().optional(),
+          workspaceId: z.uuid().optional(),
           config: projectConfigSchema.optional(),
           settings: projectSettingsSchema.optional(),
         }).refine((v) => Object.keys(v).length > 0, "Provide at least one field to update"),
@@ -230,4 +239,5 @@ export async function registerProjectsRoutes(app: FastifyInstance) {
   await registerEnvRoutes(app);
   await registerPushToDeployRoutes(app);
   await registerWpConfigRoutes(app);
+  await registerWorkspaceRoutes(app);
 }

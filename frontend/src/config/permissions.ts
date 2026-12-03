@@ -11,6 +11,7 @@ export const PERMISSION_KEYS = [
   "project:create",
   "project:manage",
   "project:delete",
+  "workspace:manage",
   "deploy:view",
   "deploy:create",
   "deploy:manage",
@@ -86,6 +87,12 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
           { key: "project:create", label: "Create new projects" },
           { key: "project:manage", label: "Update project settings and configuration" },
           { key: "project:delete", label: "Delete projects" },
+        ],
+      },
+      {
+        name: "Workspaces",
+        permissions: [
+          { key: "workspace:manage", label: "Create, rename, and delete workspaces" },
         ],
       },
       {

@@ -6,7 +6,7 @@ import { ServerOffIcon, Trash2Icon } from "lucide-react";
 import Modal from "@/components/Modal";
 import ConfirmModal from "@/components/ConfirmModal";
 import Button from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { Input, inputCls } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import TagPicker from "./TagPicker";
 import { GitRepositoryModal } from "./GitSettings";
@@ -20,6 +20,11 @@ import { useProjectDelete } from "../hooks/useProjectDelete";
 import { useInfraTeardown } from "../hooks/useInfraTeardown";
 import { cn } from "@/utils/cn";
 import { labelCls } from "@/utils/styles";
+import { useAsyncData } from "@/hooks/useAsyncData";
+import { workspacesApi, switchWorkspace } from "@/services/workspaces";
+import { getWorkspaceId } from "@/services/session";
+import { useToast } from "@/context/useToast";
+import { getErrorMessage } from "@/utils/errors";
 
 interface Props {
   project: Project;
@@ -61,6 +66,29 @@ export default function GeneralSection({ project, analysis, canManage, onProject
     { errorFallback: "Failed to save note" },
   );
 
+  const { data: workspaces } = useAsyncData(() => workspacesApi.list(), []);
+  const workspaceList = workspaces ?? [];
+
+  // Moving a project is one column: nothing about its deploys, scans or
+  // infrastructure is workspace-scoped. If the project leaves the workspace the
+  // user is viewing, follow it — otherwise the page they are on is about a
+  // project their own project list no longer shows.
+  const [movingWorkspace, setMovingWorkspace] = useState(false);
+  const toast = useToast();
+  const moveToWorkspace = async (workspaceId: string) => {
+    setMovingWorkspace(true);
+    try {
+      const updated = await projectsApi.update(project.id, { workspaceId });
+      onProjectUpdate?.(updated);
+      const active = getWorkspaceId();
+      if (active && workspaceId !== active) switchWorkspace(workspaceId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to move project"));
+    } finally {
+      setMovingWorkspace(false);
+    }
+  };
+
   const frameworkVersion = resolveFrameworkVersion(project, analysis);
 
   return (
@@ -80,6 +108,23 @@ export default function GeneralSection({ project, analysis, canManage, onProject
             <span className="text-xs text-text-muted">Auto-detect</span>
           )}
         </SettingsRow>
+
+        {/* Workspace */}
+        {workspaceList.length > 1 && (
+          <SettingsRow stackOnMobile label="Workspace" description="Which workspace of this organization holds the project.">
+            <select
+              id={`${fid}-workspace`}
+              className={inputCls}
+              value={project.workspaceId ?? ""}
+              disabled={!canManage || movingWorkspace}
+              onChange={(e) => moveToWorkspace(e.target.value)}
+              aria-label="Workspace"
+            >
+              {!project.workspaceId && <option value="">Not assigned</option>}
+              {workspaceList.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          </SettingsRow>
+        )}
 
         {/* Tags */}
         <SettingsRow stackOnMobile label="Tags" description="Tags are used to help you organize and find your projects.">
