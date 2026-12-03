@@ -9,6 +9,18 @@ interface ModalProps {
   size?: "default" | "lg" | "xl";
   /** When false, modal body does not scroll — content must manage its own overflow. */
   bodyScroll?: boolean;
+  /** Extra header content under the title row (e.g. a wizard stepper). Stays fixed. */
+  headerExtra?: ReactNode;
+  /** Pinned below the scroll body — stays visible while the body scrolls. */
+  footer?: ReactNode;
+  /** Lock to a consistent tall height (capped at 85vh) so step content never resizes the modal. */
+  fixedHeight?: boolean;
+  /**
+   * When this value changes, the scroll body is reset to the top. A wizard
+   * passes its step index so advancing to a new screen starts at the top
+   * rather than inheriting the previous screen's scroll position.
+   */
+  scrollResetKey?: unknown;
 }
 
 /**
@@ -24,10 +36,17 @@ const FOCUSABLE_SELECTOR = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
-export default function Modal({ open, onClose, title, children, size = "default", bodyScroll = true }: ModalProps) {
+export default function Modal({ open, onClose, title, children, size = "default", bodyScroll = true, headerExtra, footer, fixedHeight = false, scrollResetKey }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   // Unique per instance: two modals mounted at once must not both claim id="modal-title".
   const titleId = useId();
+
+  // Reset scroll to the top when the caller signals a new screen (e.g. a wizard
+  // step change), so a long prior screen does not leave the next one scrolled.
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [scrollResetKey]);
 
   // Close on Escape
   useEffect(() => {
@@ -110,10 +129,10 @@ export default function Modal({ open, onClose, title, children, size = "default"
         <div
           ref={dialogRef}
           className={`${widthCls} w-full pointer-events-auto relative bg-card rounded-card shadow-(--shadow-overlay) border border-border/50 p-5 flex flex-col`}
-          style={{ maxHeight: "85vh" }}
+          style={{ maxHeight: "85vh", ...(fixedHeight ? { height: "640px" } : {}) }}
           tabIndex={-1}
         >
-          <div className="flex items-center justify-between mb-5 shrink-0">
+          <div className={`flex items-center justify-between shrink-0 ${headerExtra ? "mb-4" : "mb-5"}`}>
             <h2 id={titleId} className="text-base font-display font-semibold text-text">{title}</h2>
             <button onClick={onClose} className="p-1 rounded-md text-text-muted hover:text-text hover:bg-secondary-50 transition-colors" aria-label="Close">
               <svg xmlns="http://www.w3.org/2000/svg" className="size-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -121,7 +140,25 @@ export default function Modal({ open, onClose, title, children, size = "default"
               </svg>
             </button>
           </div>
-          <div className={`flex-1 min-h-0 ${bodyScroll ? "overflow-y-auto" : "flex flex-col overflow-hidden"}`}>{children}</div>
+          {headerExtra && <div className="shrink-0 mb-4 border-b border-border pb-4">{headerExtra}</div>}
+          <div
+            ref={bodyRef}
+            className={`flex-1 min-h-0 ${
+              bodyScroll
+                // fixedHeight always reserves the scrollbar gutter (overflow-y: scroll)
+                // so content width never shifts between a scrolling step and a short
+                // one, and clips the x-axis so the step slide-in never flashes a
+                // horizontal scrollbar. overflow-y: scroll rather than scrollbar-gutter
+                // because Chrome ignores the latter once ::-webkit-scrollbar is styled.
+                ? fixedHeight
+                  ? "overflow-x-hidden overflow-y-scroll"
+                  : "overflow-y-auto"
+                : "flex flex-col overflow-hidden"
+            }`}
+          >
+            {children}
+          </div>
+          {footer && <div className="shrink-0 mt-4 border-t border-border pt-4">{footer}</div>}
         </div>
       </div>
     </div>,

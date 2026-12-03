@@ -53,6 +53,9 @@ interface UseDeployWizardParams {
 
 export function useDeployWizard({ open, project, analysis, analysisLoading, providers, onDeployComplete }: UseDeployWizardParams) {
   const [step, setStep] = useState(0);
+  // Which way the last navigation went, so the step content can slide in from
+  // the matching side (forward = from the right, back = from the left).
+  const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [state, setState] = useState<WizardState>({ ...INITIAL_WIZARD_STATE });
   const [deployError, setDeployError] = useState("");
 
@@ -82,6 +85,7 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
     if (!justOpened) return;
 
     setStep(STEP.PROVIDER);
+    setDirection("forward");
     setDeployError("");
     analysisSyncedKeyRef.current = null;
 
@@ -241,6 +245,7 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
   };
 
   const handleNext = async () => {
+    setDirection("forward");
     if (step === STEP.PLAN) {
       // Plan → Deploy: start deploying immediately
       setStep(STEP.DEPLOY);
@@ -272,6 +277,7 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
 
   const handleBack = () => {
     if (step === STEP.DEPLOY) return; // can't go back from deploy
+    setDirection("back");
     setStep(prev => Math.max(prev - 1, STEP.PROVIDER));
   };
 
@@ -302,6 +308,7 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
 
   return {
     step,
+    direction,
     state,
     setState,
     deployError,

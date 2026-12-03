@@ -2,8 +2,12 @@ import { useId } from "react";
 import { Link } from "react-router-dom";
 import type { WizardState, Provider } from "../types";
 import { PROVIDER_META } from "../constants";
-import { choiceCardIdleCls, choiceCardSelectedCls } from "@/utils/styles";
 import { CircleCheckIcon } from "lucide-react";
+import DevIcon from "@/components/DevIcon";
+import { hasDevIcon } from "@/data/devicons";
+
+/** Cloud-provider slug → the devicon we ship (PROVIDER_META's own slug is broken). */
+const PROVIDER_ICON: Record<string, string> = { aws: "aws", gcp: "googlecloud" };
 
 export default function StepProvider({ state, providers, onChange }: {
   state: WizardState;
@@ -11,109 +15,112 @@ export default function StepProvider({ state, providers, onChange }: {
   onChange: (provider: string, providerId: string) => void;
 }) {
   const fid = useId();
-  const configuredSlugs = [...new Set(providers.map((p) => p.provider))];
-  const configuredProviders = configuredSlugs
-    .map((slug) => [slug, PROVIDER_META[slug]] as const)
-    .filter((entry): entry is [string, (typeof PROVIDER_META)[string]] => !!entry[1]);
-
-  const providersByType = (slug: string) => providers.filter((p) => p.provider === slug);
-
-  if (configuredProviders.length === 0) {
-    return (
-      <div className="rounded-xl border border-border bg-card/40 px-4 py-8 text-center">
-        <p className="text-sm text-text-secondary mb-2">No cloud providers are configured yet.</p>
-        <p className="text-xs text-muted-foreground mb-4">
-          Add an AWS or GCP provider in Settings before deploying.
-        </p>
-        <Link
-          to="/settings"
-          className="text-sm font-medium text-primary hover:text-primary/80 transition-colors"
-        >
-          Open Settings →
-        </Link>
-      </div>
-    );
-  }
+  const slugs = Object.keys(PROVIDER_META);
+  const accountsFor = (slug: string) => providers.filter((p) => p.provider === slug);
+  const selectedAccounts = accountsFor(state.selectedProvider);
 
   return (
-    <div>
-      <p className="text-sm text-text-secondary mb-3">
-        Choose your cloud provider
-        {configuredProviders.length === 1 ? " (pre-selected)" : ""}.
-      </p>
-      <div className={`grid gap-2 ${configuredProviders.length === 1 ? "grid-cols-1 max-w-xs" : "grid-cols-2 sm:grid-cols-4"}`}>
-        {configuredProviders.map(([slug, meta]) => {
-          const selected = state.selectedProvider === slug;
-          const matching = providersByType(slug);
-          return (
-            <button
-              key={slug}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => {
-                if (matching.length === 1) {
-                  onChange(slug, matching[0].id);
-                } else if (matching.length > 1 && state.selectedProvider !== slug) {
-                  onChange(slug, matching[0].id);
-                }
-              }}
-              className={`relative flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all ${
-                selected ? `${choiceCardSelectedCls} shadow-(--shadow-xs)` : `${choiceCardIdleCls} cursor-pointer`
-              }`}
-            >
-              <div className={`size-10 rounded-lg ${meta.color} flex items-center justify-center text-white text-xs font-bold`}>
+    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+      {/* ── Provider ─────────────────────────────────────────────── */}
+      <div>
+        <p className="mb-3 text-sm text-text-secondary">Cloud provider</p>
+        <div className="flex flex-col gap-2">
+          {slugs.map((slug) => {
+            const meta = PROVIDER_META[slug];
+            const accounts = accountsFor(slug);
+            const connected = accounts.length > 0;
+            const selected = state.selectedProvider === slug;
+            const iconSlug = PROVIDER_ICON[slug];
+
+            const logo = iconSlug && hasDevIcon(iconSlug) ? (
+              <span className={`grid size-9 shrink-0 place-items-center rounded-lg bg-secondary-50 ${connected ? "" : "opacity-50 grayscale"}`}>
+                <DevIcon src={iconSlug} className="size-5" />
+              </span>
+            ) : (
+              <span className={`grid size-9 shrink-0 place-items-center rounded-lg text-xs font-bold text-white ${meta.color} ${connected ? "" : "opacity-50"}`}>
                 {meta.name.slice(0, 2).toUpperCase()}
-              </div>
-              <span className={`text-xs font-medium ${selected ? "text-foreground" : "text-text"}`}>{meta.name}</span>
-              {matching.length === 1 && (
-                <span className={`text-xs truncate max-w-full ${selected ? "text-primary" : "text-primary-500"}`}>
-                  {matching[0].label}
-                </span>
-              )}
-              {matching.length > 1 && (
-                <span className={`text-xs ${selected ? "text-primary" : "text-primary-500"}`}>
-                  {matching.length} accounts
-                </span>
-              )}
-              {selected && (
-                <div className="absolute top-1.5 right-1.5">
-                  <CircleCheckIcon className="size-4 text-primary" />
+              </span>
+            );
+
+            if (!connected) {
+              return (
+                <div key={slug} className="flex items-center gap-3 rounded-xl border border-border/60 bg-card/40 px-3 py-2.5">
+                  {logo}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-text-muted">{meta.name}</p>
+                    <p className="text-xs text-text-muted/70">Not connected</p>
+                  </div>
+                  <Link to="/settings" className="shrink-0 text-xs font-medium text-primary-500 transition-colors hover:text-primary-400">
+                    Connect →
+                  </Link>
                 </div>
-              )}
-            </button>
-          );
-        })}
+              );
+            }
+
+            return (
+              <button
+                key={slug}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => onChange(slug, accounts[0].id)}
+                className={`flex items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
+                  selected
+                    ? "border-primary-500 bg-primary/10"
+                    : "border-border bg-card hover:border-primary-300 hover:bg-card/60"
+                }`}
+              >
+                {logo}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium text-text">{meta.name}</p>
+                  <p className="text-xs text-text-muted">{accounts.length} account{accounts.length === 1 ? "" : "s"}</p>
+                </div>
+                {selected && <CircleCheckIcon className="size-4 shrink-0 text-primary-500" />}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-3 text-xs text-text-muted">
+          A provider must be connected in Settings before you can deploy to it.
+        </p>
       </div>
 
-      {state.selectedProvider && providersByType(state.selectedProvider).length > 1 && (
-        <div className="mt-4">
-          <span id={`${fid}-account`} className="block text-sm font-medium text-text mb-1.5">Select account</span>
-          <div role="radiogroup" aria-labelledby={`${fid}-account`} className="flex flex-col gap-1.5">
-            {providersByType(state.selectedProvider).map((p) => {
-              const isActive = state.selectedProviderId === p.id;
+      {/* ── Account ──────────────────────────────────────────────── */}
+      <div className="flex flex-col">
+        <p className="mb-3 text-sm text-text-secondary">Account</p>
+        {state.selectedProvider && selectedAccounts.length > 0 ? (
+          <div role="radiogroup" aria-labelledby={`${fid}-acct`} className="flex flex-col gap-1.5">
+            <span id={`${fid}-acct`} className="sr-only">Select account</span>
+            {selectedAccounts.map((p) => {
+              const active = state.selectedProviderId === p.id;
               return (
                 <button
                   key={p.id}
                   type="button"
                   role="radio"
-                  aria-checked={isActive}
+                  aria-checked={active}
                   onClick={() => onChange(state.selectedProvider, p.id)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg border-2 text-left transition-all ${
-                    isActive ? choiceCardSelectedCls : choiceCardIdleCls
+                  className={`flex items-center gap-3 rounded-lg border-2 px-3 py-2.5 text-left transition-all ${
+                    active
+                      ? "border-primary-500 bg-primary/10"
+                      : "border-border bg-card hover:border-primary-300 hover:bg-card/60"
                   }`}
                 >
-                  <div className={`size-2 rounded-full ${isActive ? "bg-primary-500" : "bg-border"}`} />
+                  <span className={`size-2 shrink-0 rounded-full ${active ? "bg-primary-500" : "bg-border"}`} />
                   <div className="min-w-0 flex-1">
-                    <span className={`text-sm font-medium ${isActive ? "text-foreground" : "text-text"}`}>{p.label}</span>
-                    <span className="text-xs text-muted-foreground ml-2">({p.id.slice(0, 8)}…)</span>
+                    <span className="text-sm font-medium text-text">{p.label}</span>
+                    <span className="ml-2 text-xs text-text-muted">({p.id.slice(0, 8)}…)</span>
                   </div>
-                  {isActive && <CircleCheckIcon className="size-4 text-primary shrink-0" />}
+                  {active && <CircleCheckIcon className="size-4 shrink-0 text-primary-500" />}
                 </button>
               );
             })}
           </div>
-        </div>
-      )}
+        ) : (
+          <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border/60 px-4 py-10 text-center text-sm text-text-muted">
+            Select a connected provider to choose an account.
+          </div>
+        )}
+      </div>
     </div>
   );
 }

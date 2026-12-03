@@ -471,6 +471,30 @@ strong, b {
   }
 }
 
+/*
+ * Wizard step transitions — the content slides in from the side the navigation
+ * came from (forward = in from the right, back = in from the left) and fades.
+ * Transform + opacity only, so it is GPU-composited and never touches layout.
+ * The global reduced-motion floor below neutralises both to ~0ms.
+ */
+@keyframes wizard-step-forward {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes wizard-step-back {
+  from { opacity: 0; transform: translate3d(-16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.wizard-step-forward {
+  animation: wizard-step-forward 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wizard-step-back {
+  animation: wizard-step-back 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Global reduced-motion floor. The two guards above are surface-specific; this
    catches every Tailwind and tw-animate-css entrance, exit, and pulse in the app. */
 @media (prefers-reduced-motion: reduce) {

@@ -12,6 +12,7 @@
  */
 
 import { useEffect } from "react";
+import { ChevronDownIcon } from "lucide-react";
 import type { ComposeAnalysis, WizardState } from "../types";
 
 export default function ComposeServices({
@@ -57,29 +58,36 @@ export default function ComposeServices({
           <label htmlFor="compose-file" className="block text-sm font-semibold mb-1">
             Compose file
           </label>
-          <p className="text-xs text-muted-ink mb-2">
+          <p className="text-xs text-text-muted mb-2">
             This repository has {compose.candidates.length} compose files. Pick the one that describes
             your deployment — a local-development stack usually will not run here.
           </p>
-          <select
-            id="compose-file"
-            value={selectedPath}
-            onChange={(e) => onChange({ ...state.compose, path: e.target.value })}
-            className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"
-          >
-            {compose.candidates.map((c) => (
-              <option key={c.path} value={c.path}>
-                {c.path} — {c.reason}
-              </option>
-            ))}
-          </select>
+          {/* appearance-none + a custom chevron: the native arrow sits flush to
+              the edge with no gap, and the base focus-visible rule retightens a
+              native select's corners. We suppress that outline and supply the
+              app's own ring instead, so the radius stays put. */}
+          <div className="relative">
+            <select
+              id="compose-file"
+              value={selectedPath}
+              onChange={(e) => onChange({ ...state.compose, path: e.target.value })}
+              className="w-full appearance-none rounded-lg border border-border bg-background py-2 pl-3 pr-9 text-sm text-text transition-colors focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500/30"
+            >
+              {compose.candidates.map((c) => (
+                <option key={c.path} value={c.path}>
+                  {c.path} — {c.reason}
+                </option>
+              ))}
+            </select>
+            <ChevronDownIcon className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-text-muted" />
+          </div>
         </div>
       )}
 
       {/* ── Which service is public ────────────────────────────── */}
       <div>
         <span className="block text-sm font-semibold mb-1">Public service</span>
-        <p className="text-xs text-muted-ink mb-2">
+        <p className="text-xs text-text-muted mb-2">
           Your domain routes to one service in the stack. The others keep running and talk to it over
           the internal network.
         </p>
@@ -142,7 +150,7 @@ export default function ComposeServices({
           <label htmlFor="compose-port" className="block text-sm font-semibold mb-1">
             Container port
           </label>
-          <p className="text-xs text-muted-ink mb-2">
+          <p className="text-xs text-text-muted mb-2">
             The port <code className="font-mono">{selected}</code> listens on inside its container —
             not a host port. Traffic is forwarded here.
           </p>
@@ -159,7 +167,7 @@ export default function ComposeServices({
                 entryPort: e.target.value ? Number(e.target.value) : undefined,
               })
             }
-            className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm font-mono"
+            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm font-mono text-text transition-colors focus-visible:border-primary-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary-500/30"
           />
           {!port && (
             <p className="text-xs text-warning-ink mt-1">
@@ -172,17 +180,17 @@ export default function ComposeServices({
 
       {/* ── Variables the stack requires ───────────────────────── */}
       {compose.requiredVars.length > 0 && (
-        <div className="rounded-lg border border-line bg-surface-subtle p-3">
+        <div className="rounded-lg border border-border bg-background p-3">
           <p className="text-sm font-semibold mb-1">
             Required environment variables
           </p>
-          <p className="text-xs text-muted-ink mb-2">
+          <p className="text-xs text-text-muted mb-2">
             This compose file will not start without these. Set them in the project's environment
             variables; the deploy stops early and names any that are missing.
           </p>
           <ul className="flex flex-wrap gap-1.5">
             {compose.requiredVars.map((name) => (
-              <li key={name} className="rounded-sm bg-surface px-1.5 py-0.5 text-xs font-mono">
+              <li key={name} className="rounded-sm border border-border bg-card px-1.5 py-0.5 text-xs font-mono text-text">
                 {name}
               </li>
             ))}
@@ -200,7 +208,7 @@ export default function ComposeServices({
 
       {/* ── What Dockier will not do for a compose stack ────────── */}
       {compose.declaresDatabase && (
-        <p className="text-xs text-muted-ink">
+        <p className="text-xs text-text-muted">
           This stack runs its own{" "}
           {compose.databases.map((d) => d.engine).join(", ")}, so Dockier will not provision a
           separate database for it.
