@@ -52,6 +52,8 @@ infra/                      DB setup scripts, Pulumi/AWS helpers
 
 **API:** OpenAPI-first routes (Zod schemas). Swagger UI at `/docs` when the backend is running.
 
+**Deeper reference:** [`docs/architecture/technical-documentation.md`](docs/architecture/technical-documentation.md) is the full technical guide — architecture, data model, tenancy, how deployment works through Dokploy, the three pipelines, and the open risks. [`docs/architecture/technical-summary.md`](docs/architecture/technical-summary.md) is the same ground in about 12 pages. Both describe what the code does today; where `PRODUCT.md` or `DESCRIPTION.md` disagree, they are the ones that are out of date.
+
 ---
 
 ## Prerequisites
@@ -156,8 +158,6 @@ Copy [`.env.example`](.env.example) → `.env` (gitignored). Required keys inclu
 
 Production secrets: `pnpm secrets:push` → Cloudflare Secrets Store; Railway loads them when `LOAD_SECRETS_FROM=cloudflare`. See `docs/operations/cloudflare.mdx` and `docs/operations/railway.mdx`.
 
-The AWS credentials a tenant adds as a server provider need a specific IAM policy — one for both Dokploy server provisioning and static site hosting. It is explained permission by permission in [`docs/operations/aws-static-hosting-iam.md`](docs/operations/aws-static-hosting-iam.md), and shown to the user in Settings → Providers.
-
 ---
 
 ## Database migrations
@@ -177,6 +177,8 @@ Historical migration lineage: [`supabase/migrations/legacy-index.md`](supabase/m
 
 | Path | Purpose |
 | ---- | ------- |
+| [`docs/architecture/technical-documentation.md`](docs/architecture/technical-documentation.md) | Full technical guide: architecture, data model, the Dokploy deploy model, debt and risks |
+| [`docs/architecture/technical-summary.md`](docs/architecture/technical-summary.md) | The same ground, condensed to ~12 pages |
 | [`backend/README.md`](backend/README.md) | Backend services, auth model, run modes |
 | [`frontend/README.md`](frontend/README.md) | UI structure, design tokens, linting |
 | [`AGENTS.md`](AGENTS.md) | Conventions for AI agents |
