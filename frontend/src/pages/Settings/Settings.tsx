@@ -1,8 +1,9 @@
 import { useMemo } from "react";
-import { useTabListKeyboard, panelId, tabId } from "@/hooks/useTabListKeyboard";
+import { panelId, tabId } from "@/hooks/useTabListKeyboard";
 import { useUrlSection } from "@/hooks/useUrlSection";
 import { usePermissions } from "@/context/PermissionsContext";
 import PageHeader from "@/components/ui/PageHeader";
+import SlidingTabs from "@/components/ui/SlidingTabs";
 import { SettingsTabsSkeleton, SettingsFormCardsSkeleton } from "./components/SettingsSkeletons";
 import ProfileTab from "./sections/ProfileTab";
 import UsersTab from "./sections/UsersTab";
@@ -42,8 +43,8 @@ export default function Settings() {
   // link to (`/settings?tab=workspaces`) — which is what "Manage workspaces" in the
   // workspace switcher needs. The hook falls back to the first visible tab and
   // corrects the URL when the value is unknown or the tab is hidden by permissions.
+  // Keyboard traversal lives inside SlidingTabs.
   const [activeTab, setTab] = useUrlSection<Tab>(visibleTabKeys, "tab");
-  const handleTabKeyDown = useTabListKeyboard(visibleTabKeys, setTab);
 
   if (loading) {
     return (
@@ -55,32 +56,16 @@ export default function Settings() {
     );
   }
 
-  const tabCls = (active: boolean) =>
-    `h-9 px-4 text-sm font-medium rounded-md transition-colors ${
-      active ? "bg-primary-500/10 text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
-    }`;
-
   return (
     <div>
       <PageHeader title="Settings" description="Account, team, and workspace." />
-      <div className="flex flex-wrap gap-2 mb-6" role="tablist" aria-label="Settings sections">
-        {visibleTabs.map(({ key, label }) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            id={tabId(key)}
-            aria-controls={panelId(key)}
-            aria-selected={activeTab === key}
-            tabIndex={activeTab === key ? 0 : -1}
-            onClick={() => setTab(key)}
-            onKeyDown={(e) => handleTabKeyDown(e, key)}
-            className={tabCls(activeTab === key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <SlidingTabs
+        tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label }))}
+        activeKey={activeTab}
+        onChange={setTab}
+        ariaLabel="Settings sections"
+        className="mb-6"
+      />
       <div role="tabpanel" id={panelId(activeTab)} aria-labelledby={tabId(activeTab)}>
         {activeTab === "profile" && <ProfileTab />}
         {activeTab === "workspaces" && <WorkspacesTab />}

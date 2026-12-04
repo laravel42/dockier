@@ -20,15 +20,15 @@ export const typeStatValueSm = "font-display text-xl font-semibold tabular-nums 
 /** KPI delta / footnote */
 export const typeStatDelta = "text-ui-sm text-text-muted";
 /** Card / list item title */
-export const typeCardTitle = "text-ui font-semibold leading-snug text-text";
+export const typeCardTitle = "text-base font-semibold leading-snug text-text";
 /** Card meta, timestamps */
 export const typeCardMeta = "text-ui-sm text-text-muted";
 /** Card date/time — matches DeployCard footer timestamps */
 export const typeCardDateCls = "text-xs text-text-muted";
 /** Default UI body copy */
-export const typeBody = "text-ui text-text leading-snug";
+export const typeBody = "text-base text-text leading-snug";
 /** Muted body copy */
-export const typeBodyMuted = "text-ui text-text-muted leading-snug";
+export const typeBodyMuted = "text-base text-text-muted leading-snug";
 /** Fine print, table secondary cells */
 export const typeCaption = "text-ui-sm text-text-muted";
 /** Overline / category label */
@@ -128,6 +128,17 @@ export const settingsCardGridCls =
 /** List-page card grid (Projects, Deploy, Security Scans) */
 export const cardGridCls =
   "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4";
+
+/**
+ * Projects card grid. Each card has a floor width so the Deploy and Security
+ * tiles can always keep their label + date on a single row (see Tile in
+ * ProjectSignals). `auto-fit` drops a column when cards no longer fit at that
+ * floor, rather than letting the tiles wrap. 350px fits "Security" + the longest
+ * relative date ("NNmo ago" / "just now") across two tiles plus the card and
+ * tile padding — measured content need is ~342px; 350 leaves a small buffer.
+ */
+export const projectCardGridCls =
+  "grid gap-4 grid-cols-1 min-[740px]:grid-cols-[repeat(auto-fit,minmax(350px,1fr))]";
 
 /** Table wrapper — list pages */
 export const tablePanelCls = "overflow-hidden rounded-xl border border-border/50 bg-card/40 backdrop-blur";

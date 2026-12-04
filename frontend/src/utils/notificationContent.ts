@@ -50,11 +50,14 @@ export function getNotificationDetailPath(notification: Notification): string | 
   const metadata = resolveNotificationMetadata(notification);
   if (!metadata) return null;
 
+  // No list page to fall back on since the project-centric IA removed them, so
+  // a notification that names no deploy, scan or project is not a link at all —
+  // better than sending the user to a redirect that lands on Projects.
   if (metadata.kind === "deploy") {
-    return metadata.deployId ? `/deploy/${metadata.deployId}` : "/deploy";
+    return metadata.deployId ? `/deploy/${metadata.deployId}` : null;
   }
 
   if (metadata.scanId) return `/security/${metadata.scanId}`;
   if (metadata.projectId) return `/security/project/${metadata.projectId}`;
-  return "/security";
+  return null;
 }

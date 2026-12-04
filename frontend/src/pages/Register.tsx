@@ -62,7 +62,7 @@ export default function Register() {
         }
         login(res.session.token, res.session.userId);
         await refreshPermissions();
-        navigate("/dashboard");
+        navigate("/projects");
       }
     } catch (err) {
       if (err instanceof ApiError && err.isRateLimit) {

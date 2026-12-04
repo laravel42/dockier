@@ -47,12 +47,12 @@ export default function Login() {
         const res = await authApi.passwordLogin({ email, password });
         login(res.session.token, res.session.userId);
         await refreshPermissions();
-        navigate("/dashboard");
+        navigate("/projects");
       } else if (challengeToken) {
         const res = await authApi.verify2FA({ challengeToken, code: twoFactorCode });
         login(res.session.token, res.session.userId);
         await refreshPermissions();
-        navigate("/dashboard");
+        navigate("/projects");
       } else if (!otpSent) {
         if (cooldownSeconds > 0) {
           throw new Error(`Please wait ${cooldownSeconds}s before requesting another code.`);
@@ -73,7 +73,7 @@ export default function Login() {
         }
         login(res.session.token, res.session.userId);
         await refreshPermissions();
-        navigate("/dashboard");
+        navigate("/projects");
       }
     } catch (err) {
       if (err instanceof ApiError && err.isRateLimit) {
@@ -112,7 +112,7 @@ export default function Login() {
         throw new Error("Demo workspace setup failed. Try again or sign up for a full account.");
       }
       await refreshPermissions();
-      navigate("/dashboard");
+      navigate("/projects");
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

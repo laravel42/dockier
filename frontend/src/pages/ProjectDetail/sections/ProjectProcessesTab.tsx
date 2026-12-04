@@ -12,7 +12,8 @@ import type {
 import type { CreateProcessBody, CreateJobBody } from "@/services/processes";
 import { getErrorMessage } from "@/utils/errors";
 import { usePermissions } from "@/context/PermissionsContext";
-import { panelId, tabId, useTabListKeyboard } from "@/hooks/useTabListKeyboard";
+import { panelId, tabId } from "@/hooks/useTabListKeyboard";
+import SlidingTabs from "@/components/ui/SlidingTabs";
 import { getFrameworkById } from "@/config/frameworks";
 import Modal from "@/components/Modal";
 import ConfirmModal from "@/components/ConfirmModal";
@@ -802,8 +803,6 @@ export default function ProjectProcessesTab({ project }: Props) {
   const canView = has("project:view");
 
   const [subTab, setSubTab] = useUrlSection(SUB_TAB_KEYS);
-  const subTabKeys = SUB_TAB_KEYS;
-  const handleSubTabKeyDown = useTabListKeyboard(subTabKeys, setSubTab);
   const { data, error, reload: fetchData } = useAsyncData(
     async () => {
       const [procRes, jobRes] = await Promise.all([
@@ -841,11 +840,6 @@ export default function ProjectProcessesTab({ project }: Props) {
     return <p className="text-sm text-danger-500 text-center py-8">{error}</p>;
   }
 
-  const subTabCls = (active: boolean) =>
-    `shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-      active ? "bg-primary/10 text-text" : "text-text-muted hover:bg-card/60 hover:text-text"
-    }`;
-
   return (
     <div className="flex min-h-0 flex-col gap-6 pr-1">
       <TabPanelHeader
@@ -853,38 +847,19 @@ export default function ProjectProcessesTab({ project }: Props) {
         description="Manage background workers and scheduled jobs on your deployed server."
       />
       {/* Sub-tab nav as a topbar */}
-      <div
-        className="-mx-1 flex shrink-0 items-stretch gap-0.5 overflow-x-auto overflow-y-hidden border-b border-border px-1 pb-2 scrollbar-hide"
-        role="tablist"
-        aria-label="Process sections"
-      >
-        <button
-          type="button"
-          role="tab"
-          id={tabId("processes")}
-          aria-controls={panelId("processes")}
-          aria-selected={subTab === "processes"}
-          tabIndex={subTab === "processes" ? 0 : -1}
-          className={subTabCls(subTab === "processes")}
-          onClick={() => setSubTab("processes")}
-          onKeyDown={(e) => handleSubTabKeyDown(e, "processes")}
-        >
-          Background processes
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id={tabId("scheduler")}
-          aria-controls={panelId("scheduler")}
-          aria-selected={subTab === "scheduler"}
-          tabIndex={subTab === "scheduler" ? 0 : -1}
-          className={subTabCls(subTab === "scheduler")}
-          onClick={() => setSubTab("scheduler")}
-          onKeyDown={(e) => handleSubTabKeyDown(e, "scheduler")}
-        >
-          Scheduler
-        </button>
-      </div>
+      <SlidingTabs
+        variant="compact"
+        scrollable
+        bordered
+        tabs={[
+          { key: "processes", label: "Background processes" },
+          { key: "scheduler", label: "Scheduler" },
+        ]}
+        activeKey={subTab}
+        onChange={setSubTab}
+        ariaLabel="Process sections"
+        className="shrink-0"
+      />
 
       {/* Content */}
       <div

@@ -1,5 +1,14 @@
 # Project Detail — information architecture
 
+> **Superseded by the project-centric redesign.** The five-cluster sidebar this
+> document decided is gone. The surface now has four primary groups — Overview,
+> Security, Deployments, Settings — each but Overview opening a secondary sub-nav
+> of leaves; Activity folded into Overview and the README editor was dropped. The
+> live model is `frontend/src/pages/ProjectDetail/projectTabs.ts` (`GROUPS`,
+> `LEAF_TABS`, `isLeafVisible`). What below still holds: the alarm-count rules in
+> `navAlarms.ts`, the runtime gating, and the per-tab permissions — the leaf keys
+> were kept so existing `?tab=` deep links still resolve.
+
 **AIL — task C1.** The decision C2, C3 and C4 implement against.
 
 The sidebar pivot fixed overflow, not count. Twelve tabs in a column are still twelve peers, and only

@@ -12,7 +12,7 @@ interface PermissionRouteProps {
 export default function PermissionRoute({
   permission,
   children,
-  redirectTo = "/dashboard",
+  redirectTo = "/projects",
 }: PermissionRouteProps) {
   const { has, loading } = usePermissions();
 

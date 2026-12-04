@@ -32,7 +32,7 @@ export default function Notifications() {
 
   useEffect(() => {
     if (!inAppLoading && !inAppEnabled) {
-      navigate("/dashboard", { replace: true });
+      navigate("/projects", { replace: true });
     }
   }, [inAppEnabled, inAppLoading, navigate]);
 

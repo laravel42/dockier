@@ -10,15 +10,20 @@ test.describe("smoke", () => {
     await expect(page.getByRole("button", { name: "Send sign-in code" })).toBeVisible();
   });
 
-  test("dashboard renders with mocked auth", async ({ page }) => {
-    await seedAuthStorage(page);
-    await mockAuthenticatedApi(page, { projects: [] });
+  // Projects is the only top-level destination now. The Dashboard, the
+  // deployments list and the global security list were deleted; their paths
+  // survive as redirects so bookmarks and old links still land somewhere.
+  for (const legacy of ["/dashboard", "/security", "/deploy"]) {
+    test(`${legacy} redirects to the projects list`, async ({ page }) => {
+      await seedAuthStorage(page);
+      await mockAuthenticatedApi(page);
 
-    await page.goto("/dashboard");
+      await page.goto(legacy);
 
-    await expect(page.getByRole("heading", { name: /AI-native DevSecOps/ })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Connect repository" })).toBeVisible();
-  });
+      await expect(page).toHaveURL(/\/projects$/);
+      await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+    });
+  }
 
   test("projects list loads with mocked auth", async ({ page }) => {
     await seedAuthStorage(page);

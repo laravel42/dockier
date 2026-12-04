@@ -41,7 +41,7 @@ interface AppBrandProps {
 export default function AppBrand({
   suffix = "app",
   size = "md",
-  to = "/dashboard",
+  to = "/projects",
   link = true,
   showMark = true,
   className = "",

@@ -468,7 +468,10 @@ export function useScanDetail() {
       await codeAnalysisApi.deleteScan(scanId);
       const next = allScans.find((s) => s.id !== scanId);
       setAllScans((prev) => prev.filter((s) => s.id !== scanId));
-      navigate(next ? `/security/${next.id}` : "/security", { replace: true });
+      // Nothing left to show: back to the project's Security tab, which is
+      // where scans live now that the global list is gone.
+      const fallback = project ? `/projects/${project.id}?tab=security` : "/projects";
+      navigate(next ? `/security/${next.id}` : fallback, { replace: true });
     },
     { errorFallback: "Could not delete the scan" },
   );

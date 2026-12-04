@@ -2,7 +2,7 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { panelId, tabId, useTabListKeyboard } from "../hooks/useTabListKeyboard";
+import { panelId, tabId } from "../hooks/useTabListKeyboard";
 import {
   RUNTIME_TABS,
   dependencyAlarm,
@@ -10,11 +10,11 @@ import {
   securityAlarm,
   sensitiveDataAlarm,
 } from "../pages/ProjectDetail/navAlarms";
-import { isMainTabVisible, type MainTab, type MainTabKey } from "../pages/ProjectDetail/projectTabs";
-import ProjectTabNav from "../pages/ProjectDetail/sections/ProjectTabNav";
+import { LEAF_TABS, groupForLeaf, isLeafVisible, type LeafTab } from "../pages/ProjectDetail/projectTabs";
+import SlidingTabs, { type SlidingTabItem } from "../components/ui/SlidingTabs";
 import type { PermissionKey } from "@/config/permissions";
 import type { Dependency } from "@/components/DeployWizard";
-import type { Deployment } from "@/types";
+import type { Deployment, Project } from "@/types";
 import type { Scan } from "@/types/scan";
 
 /**
@@ -28,6 +28,13 @@ const scan = (errors: number, warnings: number, infos: number, totalFindings?: n
   ({ summary: { errors, warnings, infos, totalFindings } }) as Scan;
 const dep = (vulns: number, status?: string) =>
   ({ vulnerabilities: Array.from({ length: vulns }, () => ({})), status }) as unknown as Dependency;
+/** Not a WordPress template, so the WordPress settings leaf stays hidden. */
+const PROJECT = { sourceType: "repository" } as Project;
+const leaf = (key: string): LeafTab => {
+  const found = LEAF_TABS.find((l) => l.key === key);
+  if (!found) throw new Error(`no such leaf: ${key}`);
+  return found;
+};
 
 describe("Runtime cluster gating", () => {
   it("hides all four Runtime tabs on a project that has never deployed", () => {
@@ -108,99 +115,110 @@ describe("alarm counts", () => {
   });
 });
 
-describe("tab visibility", () => {
+describe("leaf visibility", () => {
   const grant = (...keys: PermissionKey[]) => (p: PermissionKey) => keys.includes(p);
   const none = () => false;
+  const shipped = [deploy("success")];
 
-  it("gates each tab on its own permission, not a blanket project:view", () => {
+  it("gates each leaf on its own permission, not a blanket project:view", () => {
     const viewer = grant("project:view");
-    expect(isMainTabVisible("overview", viewer, false, true)).toBe(true);
-    expect(isMainTabVisible("security", viewer, false, true)).toBe(false);
-    expect(isMainTabVisible("deployments", viewer, false, true)).toBe(false);
-    expect(isMainTabVisible("security", grant("scan:view"), false, true)).toBe(true);
-    expect(isMainTabVisible("deployments", grant("deploy:view"), false, true)).toBe(true);
+    expect(isLeafVisible(leaf("dependencies"), viewer, false, PROJECT, shipped)).toBe(true);
+    expect(isLeafVisible(leaf("security"), viewer, false, PROJECT, shipped)).toBe(false);
+    expect(isLeafVisible(leaf("deployments"), viewer, false, PROJECT, shipped)).toBe(false);
+    expect(isLeafVisible(leaf("security"), grant("scan:view"), false, PROJECT, shipped)).toBe(true);
+    expect(isLeafVisible(leaf("deployments"), grant("deploy:view"), false, PROJECT, shipped)).toBe(true);
   });
 
   it("shows settings sections to the owner, and otherwise only with project:manage", () => {
-    expect(isMainTabVisible("settingsEnvironment", none, true, true)).toBe(true);
-    expect(isMainTabVisible("settingsEnvironment", grant("project:manage"), false, true)).toBe(true);
-    expect(isMainTabVisible("settingsEnvironment", grant("project:view"), false, true)).toBe(false);
+    expect(isLeafVisible(leaf("settingsEnvironment"), none, true, PROJECT, shipped)).toBe(true);
+    expect(isLeafVisible(leaf("settingsEnvironment"), grant("project:manage"), false, PROJECT, shipped)).toBe(true);
+    expect(isLeafVisible(leaf("settingsEnvironment"), grant("project:view"), false, PROJECT, shipped)).toBe(false);
   });
 
-  it("hides a tab whose Runtime cluster is not visible, whatever the permissions", () => {
-    expect(isMainTabVisible("processes", grant("project:view"), true, false)).toBe(false);
+  it("hides the WordPress section on a project that is not a WordPress template", () => {
+    const wpProject = { sourceType: "template", template: "wordpress" } as Project;
+    expect(isLeafVisible(leaf("settingsWordpress"), none, true, PROJECT, shipped)).toBe(false);
+    expect(isLeafVisible(leaf("settingsWordpress"), none, true, wpProject, shipped)).toBe(true);
+  });
+
+  it("hides a runtime leaf on a project that never shipped, whatever the permissions", () => {
+    expect(isLeafVisible(leaf("processes"), grant("project:view"), true, PROJECT, [])).toBe(false);
+    expect(isLeafVisible(leaf("processes"), grant("project:view"), true, PROJECT, shipped)).toBe(true);
+  });
+
+  it("files every leaf under a group, and nothing under Overview", () => {
+    for (const l of LEAF_TABS) {
+      expect(groupForLeaf(l.key), l.key).toBe(l.group);
+      expect(l.group, l.key).not.toBe("overview");
+    }
+    // An unknown key is Overview — a deep link to a removed tab lands there.
+    expect(groupForLeaf("activity")).toBe("overview");
   });
 });
 
-describe("grouped tablist keyboard", () => {
-  // The real nav, with a representative slice of the real tab model: the
+describe("primary tab strip keyboard", () => {
+  // The real strip the project surface renders, with the real group model: the
   // keyboard contract has to hold against the component that ships.
-  const TABS = [
-    { key: "overview", label: "Overview", cluster: "understand" },
-    { key: "activity", label: "Activity", cluster: "understand" },
-    { key: "security", label: "Security", cluster: "risk" },
-    { key: "settingsGeneral", label: "General", cluster: "configure" },
-  ] as const satisfies readonly MainTab[];
-  const KEYS = TABS.map((t) => t.key) as MainTabKey[];
+  type Key = "overview" | "security" | "deployments" | "settings";
 
-  const GroupedNav = ({ alarms = {} }: { alarms?: Parameters<typeof ProjectTabNav>[0]["alarms"] }) => {
-    const [active, setActive] = useState<MainTabKey>("overview");
-    const onKeyDown = useTabListKeyboard(KEYS, setActive, "both");
+  const Nav = ({ badge }: { badge?: React.ReactNode }) => {
+    const [active, setActive] = useState<Key>("overview");
+    const tabs: SlidingTabItem<Key>[] = [
+      { key: "overview", label: "Overview" },
+      { key: "security", label: "Security", badge },
+      { key: "deployments", label: "Deployments" },
+      { key: "settings", label: "Settings" },
+    ];
     return (
       <>
-        <ProjectTabNav
-          tabs={TABS}
-          activeTab={active}
-          alarms={alarms}
-          onSelect={setActive}
-          onKeyDown={onKeyDown}
-        />
+        <SlidingTabs tabs={tabs} activeKey={active} onChange={setActive} ariaLabel="Project sections" />
         <div role="tabpanel" id={panelId(active)} aria-labelledby={tabId(active)} />
       </>
     );
   };
 
-  it("keeps the tablist owning every tab despite the group wrappers", () => {
-    render(<GroupedNav />);
+  it("renders one tab per group", () => {
+    render(<Nav />);
     expect(screen.getAllByRole("tab")).toHaveLength(4);
   });
 
-  it("arrows across a group boundary, not just within a group", async () => {
-    render(<GroupedNav />);
+  it("arrows along the strip and wraps, with Home/End jumping to the ends", async () => {
+    render(<Nav />);
     const user = userEvent.setup();
     await user.tab();
 
-    await user.keyboard("{ArrowRight}"); // Overview -> Activity, same group
-    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("Activity");
-
-    await user.keyboard("{ArrowRight}"); // Activity -> Security, crosses into "Risk"
+    await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("Security");
 
-    await user.keyboard("{End}"); // jumps to the last tab in the last group
-    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("General");
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("Settings");
+
+    // Past the last tab, traversal wraps rather than dead-ending.
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("Overview");
+
+    await user.keyboard("{End}{Home}");
+    expect(screen.getByRole("tab", { selected: true })).toHaveAccessibleName("Overview");
   });
 
-  it("exposes exactly one tab stop across all groups", () => {
-    render(<GroupedNav />);
+  it("exposes exactly one tab stop", () => {
+    render(<Nav />);
     const stops = screen.getAllByRole("tab").filter((t) => t.getAttribute("tabindex") === "0");
     expect(stops).toHaveLength(1);
   });
 
-  it("keeps group headings out of the accessibility tree", () => {
-    render(<GroupedNav />);
-    // aria-hidden, so present in the DOM but never announced and never a tab stop.
-    expect(screen.getByText("Understand")).toHaveAttribute("aria-hidden", "true");
-    expect(screen.queryAllByRole("heading")).toHaveLength(0);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
-      "Overview",
-      "Activity",
-      "Security",
-      "General",
-    ]);
-  });
-
   it("names what an alarm badge counts instead of leaving a bare number", () => {
-    render(<GroupedNav alarms={{ security: securityAlarm([scan(2, 0, 0)])! }} />);
+    const alarm = securityAlarm([scan(2, 0, 0)])!;
+    render(
+      <Nav
+        badge={
+          <span>
+            {alarm.count}
+            <span className="sr-only"> {alarm.label}</span>
+          </span>
+        }
+      />,
+    );
     expect(screen.getByRole("tab", { name: /Security/ })).toHaveAccessibleName(
       "Security22 errors needing attention",
     );

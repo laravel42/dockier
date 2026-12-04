@@ -16,14 +16,11 @@ import PageLoading from "./components/ui/PageLoading";
 const Login = lazy(() => import("./pages/Login"));
 const Register = lazy(() => import("./pages/Register"));
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
-const Dashboard = lazy(() => import("./pages/Dashboard"));
 const Notifications = lazy(() => import("./pages/Notifications"));
-const Deploy = lazy(() => import("./pages/Deploy"));
 const DeployDetail = lazy(() => import("./pages/DeployDetail"));
 const Settings = lazy(() => import("./pages/Settings"));
 const Projects = lazy(() => import("./pages/Projects/index"));
 const ProjectDetail = lazy(() => import("./pages/ProjectDetail"));
-const SecurityScans = lazy(() => import("./pages/SecurityScans/index"));
 const ScanDetail = lazy(() => import("./pages/ScanDetail/index"));
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -59,18 +56,15 @@ export default function App() {
                       </ProtectedRoute>
                     }
                   >
-                    <Route path="/dashboard" element={<Dashboard />} />
+                    {/* Dashboard, the deployments list and the global security
+                        list were removed with the project-centric IA — each now
+                        lives inside a project. These three stay as redirects so
+                        bookmarks and old notification links still land somewhere. */}
+                    <Route path="/dashboard" element={<Navigate to="/projects" replace />} />
                     <Route path="/notifications" element={<Notifications />} />
                     <Route path="/projects" element={<Projects />} />
                     <Route path="/projects/:projectId" element={<ProjectDetail />} />
-                    <Route
-                      path="/security"
-                      element={
-                        <PermissionRoute permission="scan:view">
-                          <SecurityScans />
-                        </PermissionRoute>
-                      }
-                    />
+                    <Route path="/security" element={<Navigate to="/projects" replace />} />
                     <Route
                       path="/security/project/:projectId"
                       element={
@@ -87,14 +81,7 @@ export default function App() {
                         </PermissionRoute>
                       }
                     />
-                    <Route
-                      path="/deploy"
-                      element={
-                        <PermissionRoute permission="deploy:view">
-                          <Deploy />
-                        </PermissionRoute>
-                      }
-                    />
+                    <Route path="/deploy" element={<Navigate to="/projects" replace />} />
                     <Route
                       path="/deploy/:deployId"
                       element={
@@ -105,7 +92,7 @@ export default function App() {
                     />
                     <Route path="/settings" element={<Settings />} />
                   </Route>
-                  <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                  <Route path="*" element={<Navigate to="/projects" replace />} />
                 </Routes>
               </Suspense>
               </WorkspaceProvider>

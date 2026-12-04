@@ -2,18 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import type { Project } from "@/types";
 import { typePageDesc, typePageTitle } from "@/utils/styles";
 import { usePermissions } from "@/context/PermissionsContext";
-import Button from "@/components/ui/Button";
-import RocketIcon from "@/components/icons/outlined/RocketIcon";
 import ProjectAvatar from "@/components/ProjectAvatar";
-import { ShieldCheckIcon, SquarePenIcon } from "lucide-react";
+import { SquarePenIcon } from "lucide-react";
 
 interface Props {
   project: Project;
   siteUrl?: string;
   repoFaviconUrl?: string;
-  onDeploy: () => void;
-  /** Opens the scan launcher for this project. */
-  onScan?: () => void;
   onNameSave: (name: string) => Promise<void>;
   nameSaving?: boolean;
   nameError?: string;
@@ -25,16 +20,12 @@ export default function ProjectHeader({
   project,
   siteUrl,
   repoFaviconUrl,
-  onDeploy,
-  onScan,
   onNameSave,
   nameSaving = false,
   nameError = "",
   liveDeploy = false,
 }: Props) {
   const { has, isOwner } = usePermissions();
-  const canDeploy = has("deploy:create");
-  const canScan = has("scan:run");
   const canEditName = isOwner || has("project:manage");
   const isTemplate = project.sourceType === "template";
 
@@ -104,12 +95,32 @@ export default function ProjectHeader({
                     cancelEditing();
                   }
                 }}
-                className={`${typePageTitle} min-w-0 max-w-md bg-transparent border-b border-primary-500 outline-none pb-0.5`}
+                /*
+                  Match the <h1> exactly so the text does not resize on edit: the
+                  h1's size comes from an unlayered `h1` base rule (22px / 1.02),
+                  which beats typePageTitle's text-xl — so set those values here
+                  rather than reuse typePageTitle. rounded-none removes the focus
+                  ring's border-radius so the bottom border stays a straight line.
+                */
+                /*
+                  Pin the height to the h1's exact box — line-height (1.375rem ×
+                  1.02) + pb-0.5 + 1px border — because a bare <input> reserves
+                  more line-box height than an <h1> with the same font, which
+                  would make it taller and shift the layout on edit.
+                */
+                style={{ height: "calc(1.375rem * 1.02 + 0.125rem + 1px)" }}
+                className="box-border min-w-0 max-w-md rounded-none border-b border-primary-500 bg-transparent pb-0.5 font-display text-[1.375rem] font-semibold leading-[1.02] tracking-[-0.035em] text-foreground outline-none"
                 aria-label="Project name"
               />
             ) : (
               <div className="flex items-center gap-1.5 min-w-0 group">
-                <h1 className={`${typePageTitle} truncate`}>{project.name}</h1>
+                {/*
+                  Reserve the edit input's bottom border + padding here (as a
+                  transparent border) so entering edit mode only changes the
+                  border colour, never the box height — no layout shift of the
+                  "Created" line or the avatar below/beside it.
+                */}
+                <h1 className={`${typePageTitle} truncate border-b border-transparent pb-0.5`}>{project.name}</h1>
                 {liveDeploy && (
                   /*
                     Beside the name, not inside the deploy panel: the point is that
@@ -155,31 +166,6 @@ export default function ProjectHeader({
           )}
         </div>
       </div>
-      <div className="relative flex shrink-0 items-center gap-2">
-          {canScan && onScan && (
-            <Button variant="outline" className="min-w-24.5" onClick={onScan} iconLeft={<ShieldCheckIcon className="size-4" />}>
-              Scan
-            </Button>
-          )}
-          {canDeploy && (
-            /*
-              Disabled while a deploy runs: the wizard can now be closed
-              mid-deploy, so this button is reachable again, and a second deploy
-              of the same project races the first over one Dokploy resource. The
-              label carries the reason — a disabled button suppresses pointer
-              events, so a title tooltip would never show.
-            */
-            <Button
-              variant="primary"
-              className="min-w-24.5 border border-primary-foreground/20"
-              onClick={onDeploy}
-              disabled={liveDeploy}
-              iconLeft={<RocketIcon className="size-4" />}
-            >
-              {liveDeploy ? "Deploying…" : "Deploy"}
-            </Button>
-          )}
-        </div>
     </div>
   );
 }

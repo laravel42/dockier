@@ -24,7 +24,7 @@ export default function AuthCallback() {
       .then(async (res) => {
         login(res.token, res.userId);
         await refreshPermissions();
-        navigate("/dashboard");
+        navigate("/projects");
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Authentication failed");

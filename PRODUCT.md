@@ -105,7 +105,7 @@ Scanners that only report, and deploy tools that only build, each solve one half
 ## Brand Commitments
 
 - **Name:** Dockier. **License:** MPL-2.0.
-- **Shipped visual truth (binding).** The implemented system in `frontend/src/index.css` is the authority: a **graphite** neutral base with a **sand/ochre** primary accent, carrying `dusk`, `cream`, and `seed` token scales. Type is **Space Grotesk** across sans, display, heading, and mono roles. Theming is token-driven with `data-theme` light and dark variants.
+- **Shipped visual truth (binding).** The implemented system in `frontend/src/index.css` is the authority: a **graphite** neutral base with a **sand/ochre** primary accent, carrying `dusk`, `cream`, and `seed` token scales. Type is **Adelphi PE** (Adobe Typekit) across sans, display, heading, and mono roles, with Space Grotesk as the self-hosted fallback. Theming is token-driven with `data-theme` light and dark variants.
 - **Berry is legacy.** The `dockier-50…900` red scale is retained for **severity states and marketing accents only**, not as the product's primary identity.
 - **Superseded:** the note in `AGENTS.md` describing UX parity with the sibling `web-berry` design system — Bely/Soleil via Adobe Typekit, berry as the primary world — no longer reflects the product. That sibling repository is not accessible from this checkout, and the shipped implementation deliberately moved to the graphite + sand/ochre admin world. Confirmed with the product owner; `AGENTS.md` needs a corresponding correction.
 - Built on shadcn/ui primitives with Tailwind CSS v4.

@@ -139,7 +139,7 @@
   --color-brand: var(--color-primary);
   --color-accent: var(--color-primary);
 
-  --font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-family: "adelphi-pe-variable", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-family);
   --font-display: var(--font-family);
   --font-heading: var(--font-family);
@@ -469,6 +469,30 @@ strong, b {
   }
 }
 
+/*
+ * Wizard step transitions — the content slides in from the side the navigation
+ * came from (forward = in from the right, back = in from the left) and fades.
+ * Transform + opacity only, so it is GPU-composited and never touches layout.
+ * The global reduced-motion floor below neutralises both to ~0ms.
+ */
+@keyframes wizard-step-forward {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes wizard-step-back {
+  from { opacity: 0; transform: translate3d(-16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.wizard-step-forward {
+  animation: wizard-step-forward 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wizard-step-back {
+  animation: wizard-step-back 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Global reduced-motion floor. The two guards above are surface-specific; this
    catches every Tailwind and tw-animate-css entrance, exit, and pulse in the app. */
 @media (prefers-reduced-motion: reduce) {
@@ -533,7 +557,7 @@ strong, b {
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
   --radius-card: calc(var(--radius) + 4px);
-  --font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-family: "adelphi-pe-variable", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-family);
   --font-display: var(--font-family);
   --font-mono: var(--font-family);
@@ -620,6 +644,15 @@ strong, b {
 @layer base {
   html {
     font-family: var(--font-family);
+    /*
+     * Always reserve the vertical scrollbar track so content never shifts
+     * horizontally when a page — e.g. a project tab — grows past the viewport
+     * and the scrollbar appears or leaves. `scrollbar-gutter: stable` would be
+     * the modern way, but Chrome ignores it once `::-webkit-scrollbar` is
+     * styled (as it is here), so overflow-y: scroll is used instead. The
+     * scrollbar itself stays thin and subtle via the ::-webkit-scrollbar rules.
+     */
+    overflow-y: scroll;
   }
 
   * {

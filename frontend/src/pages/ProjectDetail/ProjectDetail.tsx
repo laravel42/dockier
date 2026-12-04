@@ -2,12 +2,8 @@ import { useProjectDetail } from "./useProjectDetail";
 import DeployWizard from "@/components/DeployWizard";
 import Button from "@/components/ui/Button";
 import ProjectHeader from "./sections/ProjectHeader";
-import ProjectDetailsCard from "./sections/ProjectDetailsCard";
-import OpenIssues from "./sections/OpenIssues";
-import PullRequests from "./sections/PullRequests";
-import RecentCommits from "./sections/RecentCommits";
+import ProjectOverview from "./sections/ProjectOverview";
 import RecentDeploys from "./sections/RecentDeploys";
-import { DeployInfraStatus } from "./sections/ProjectPostureLine";
 import RecentScans from "./sections/RecentScans";
 import ProjectTabs from "./sections/ProjectTabs";
 import IssueDetailModal from "./modals/IssueDetailModal";
@@ -24,7 +20,9 @@ import { parseOwnerRepo } from "@/utils/parseOwnerRepo";
 import { resolveDeployUrl } from "@/utils/resolveDeployUrl";
 import { gitApi } from "@/services/api";
 import type { RepoIssue, RepoPullRequest } from "@/types";
-import { ChevronLeftIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
+import { Link } from "react-router-dom";
+import { deployState, DEPLOY_TONE_BG } from "@/utils/deployState";
 import Skeleton from "@/components/ui/Skeleton";
 
 export default function ProjectDetail() {
@@ -33,7 +31,7 @@ export default function ProjectDetail() {
     handleUpdateName, nameSaving, nameError,
     showDeployWizard, setShowDeployWizard,
     allProviders, analysis, analysisLoading, analysisError, fetchLastDeploy,
-    stats, statsLoading, statsError,
+    stats,
     badges, allBadges,
     recentCommits, commitsLoading, commitsError,
     openIssues, setOpenIssues, issuesLoading, issuesError,
@@ -95,13 +93,6 @@ export default function ProjectDetail() {
 
     void poll();
   }, [fetchLastDeploy, refetchProject]);
-
-  const nameByLogin: Record<string, string> = {};
-  for (const c of recentCommits) {
-    if (c.authorLogin && c.author && c.author !== c.authorLogin) {
-      nameByLogin[c.authorLogin.toLowerCase()] = c.author;
-    }
-  }
 
   // Issue detail modal state
   const [selectedIssue, setSelectedIssue] = useState<RepoIssue | null>(null);
@@ -187,8 +178,6 @@ export default function ProjectDetail() {
     .filter((d) => d.status === "success")
     .map((d) => resolveDeployUrl(d))
     .find(Boolean);
-  const deployedCommitHash =
-    recentDeploys.find((d) => d.status === "success" && d.commitHash)?.commitHash || undefined;
   const siteUrl = useProjectSiteUrl(
     project?.id,
     lastSuccessfulDeployUrl,
@@ -200,19 +189,13 @@ export default function ProjectDetail() {
   if (loading) {
     return (
       <div>
-        <div className="mb-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Button variant="ghost" size="sm" onClick={() => navigate("/projects")} iconLeft={<ChevronLeftIcon className="size-4" />}>
-            Back to Projects
-          </Button>
-          {/* Same chip as DeployInfraStatus: deploy segment, divider, infra segment. */}
-          <div
-            className="inline-flex h-7 items-center overflow-hidden rounded-md border border-border/60 bg-card/40"
-            aria-hidden="true"
-          >
-            <span className="px-2.5"><Skeleton className="h-3.5 w-24" /></span>
-            <span className="w-px self-stretch bg-border/50" />
-            <span className="px-2.5"><Skeleton className="h-3.5 w-36" /></span>
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 text-sm text-text-muted">
+            <Link to="/projects" className="transition-colors hover:text-text">Projects</Link>
+            <ChevronRightIcon className="size-3.5 text-text-muted/50" />
+            <Skeleton className="h-4 w-32" />
           </div>
+          <Skeleton className="h-7 w-28 rounded-full" />
         </div>
         <ProjectDetailSkeleton />
       </div>
@@ -233,51 +216,32 @@ export default function ProjectDetail() {
   }
 
   const hasRepo = Boolean(project.connectionId && project.repository);
+  const dstate = deployState(recentDeploys[0]?.status, project.infraState);
 
   return (
     <div>
-      <div className="mb-6 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate("/projects")}
-          iconLeft={<ChevronLeftIcon className="size-4" />}
-        >
-          Back to Projects
-        </Button>
-        <DeployInfraStatus
-          project={project}
-          deploys={recentDeploys}
-          allProviders={allProviders}
-          error={deploysError}
-          loaded={deploysLoaded}
-        />
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <nav className="flex min-w-0 items-center gap-1.5 text-sm text-text-muted" aria-label="Breadcrumb">
+          <Link to="/projects" className="shrink-0 transition-colors hover:text-text">Projects</Link>
+          <ChevronRightIcon className="size-3.5 shrink-0 text-text-muted/50" />
+          <span className="truncate font-medium text-text">{project.name}</span>
+        </nav>
+        <span className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border/60 bg-card px-3 py-1 text-xs font-medium text-text-muted">
+          {dstate.tone === "none"
+            ? <span className="size-2 rounded-full border border-text-muted/60" aria-hidden="true" />
+            : <span className={`size-2 rounded-full ${DEPLOY_TONE_BG[dstate.tone]}`} aria-hidden="true" />}
+          {dstate.label}
+        </span>
       </div>
 
       <ProjectHeader
         project={project}
         siteUrl={siteUrl}
         repoFaviconUrl={repoFaviconUrl}
-        onDeploy={() => setShowDeployWizard(true)}
-        onScan={() => navigate(`/security/project/${project.id}`)}
         onNameSave={handleUpdateName}
         nameSaving={nameSaving}
         nameError={nameError}
         liveDeploy={hasLiveDeploy}
-      />
-
-      <ProjectDetailsCard
-        project={project}
-        deployUrl={lastSuccessfulDeployUrl}
-        deployedCommitHash={deployedCommitHash}
-        stats={stats}
-        statsLoading={statsLoading}
-        statsError={statsError}
-        badges={badges}
-        allBadges={allBadges}
-        nameByLogin={nameByLogin}
-        recentCommits={recentCommits}
-        domainRefreshKey={domainRefreshKey}
       />
 
       <ProjectTabs
@@ -291,26 +255,35 @@ export default function ProjectDetail() {
         onInfraRefresh={() => { void refetchProject(); }}
         domainRefreshKey={domainRefreshKey}
         deploysLoaded={deploysLoaded}
-        activityPanel={
-          <div className="flex flex-col gap-6">
-            <RecentCommits commits={recentCommits} commitsLoading={commitsLoading} commitsError={commitsError} />
-            {hasRepo && (
-              <>
-                <OpenIssues
-                  issues={openIssues}
-                  issuesLoading={issuesLoading}
-                  issuesError={issuesError}
-                  onIssueClick={setSelectedIssue}
-                />
-                <PullRequests
-                  pullRequests={pullRequests}
-                  pullRequestsLoading={pullRequestsLoading}
-                  pullRequestsError={pullRequestsError}
-                  onPRClick={setSelectedPR}
-                />
-              </>
-            )}
-          </div>
+        onScan={() => navigate(`/security/project/${project.id}`)}
+        onDeploy={() => setShowDeployWizard(true)}
+        liveDeploy={hasLiveDeploy}
+        overviewPanel={
+          <ProjectOverview
+            project={project}
+            analysis={analysis}
+            analysisLoading={analysisLoading}
+            stats={stats}
+            badges={badges}
+            allBadges={allBadges}
+            siteUrl={siteUrl}
+            recentDeploys={recentDeploys}
+            allProviders={allProviders}
+            activity={{
+              commits: recentCommits,
+              commitsLoading,
+              commitsError,
+              issues: openIssues,
+              issuesLoading,
+              issuesError,
+              onIssueClick: setSelectedIssue,
+              pullRequests,
+              pullRequestsLoading,
+              pullRequestsError,
+              onPRClick: setSelectedPR,
+              hasRepo,
+            }}
+          />
         }
         deploysPanel={
           <RecentDeploys
