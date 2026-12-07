@@ -288,6 +288,7 @@ describe("POST /deploy/deployments", () => {
       dockerImage: "",
       deployStrategy: "managed",
       triggeredBy: "manual",
+      region: "",
       createdAt: "2025-01-01T00:00:00Z",
       updatedAt: "2025-01-01T00:00:00Z",
     };
@@ -333,6 +334,7 @@ describe("POST /deploy/deployments", () => {
       dockerImage: "",
       deployStrategy: "managed",
       triggeredBy: "manual",
+      region: "",
       createdAt: "2025-01-01T00:00:00Z",
       updatedAt: "2025-01-01T00:00:00Z",
     };
@@ -399,6 +401,7 @@ describe("GET /deploy/deployments", () => {
         dockerImage: "",
         deployStrategy: "managed",
         triggeredBy: "manual",
+        region: "eu-central-1",
         createdAt: "2025-01-01T00:00:00Z",
         updatedAt: "2025-01-01T00:00:00Z",
       },
@@ -415,6 +418,9 @@ describe("GET /deploy/deployments", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().deployments).toHaveLength(1);
     expect(res.json().pagination.total).toBe(1);
+    // The region survives serialization — the project Overview's Region row
+    // reads it off this response.
+    expect(res.json().deployments[0].region).toBe("eu-central-1");
     expect(mockListDeployments).toHaveBeenCalledWith(TEST_TENANT_ID, {
       providerId: undefined,
       projectId: undefined,
@@ -485,6 +491,7 @@ describe("GET /deploy/deployments/:deploymentId", () => {
       dockerImage: "",
       deployStrategy: "managed",
       triggeredBy: "manual",
+      region: "",
       createdAt: "2025-01-01T00:00:00Z",
       updatedAt: "2025-01-01T00:00:00Z",
     });

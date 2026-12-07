@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { CommitInfo, Deployment, Project, Provider, RepoIssue, RepoPullRequest, RepoStats, TechBadgeInfo } from "@/types";
 import type { RepoAnalysis } from "@/components/DeployWizard";
+import { PROVIDER_REGIONS } from "@/components/DeployWizard/constants";
 import { cardCls } from "@/utils/styles";
 import { timeAgo } from "@/utils/timeAgo";
 import ProjectTechBadges from "@/components/ProjectTechBadges";
@@ -103,6 +104,16 @@ function ProviderBadge({ provider }: { provider: Provider }) {
   );
 }
 
+/**
+ * Region id → the name the deploy wizard showed when it was picked, so the two
+ * surfaces agree. An id with no entry (a region added to a cloud but not to the
+ * wizard's list) renders as the raw id rather than disappearing.
+ */
+function regionLabel(providerSlug: string, regionId: string): { name: string; flag: string } | null {
+  const match = PROVIDER_REGIONS[providerSlug.toLowerCase()]?.find((r) => r.id === regionId);
+  return match ? { name: match.name, flag: match.flag } : null;
+}
+
 /** Deploy strategy → a human label. Defensive: the backend also emits `compose`. */
 const DEPLOY_TARGET_LABELS: Record<string, string> = {
   vps: "Virtual machine (VPS)",
@@ -160,6 +171,12 @@ function DeployConfigCard({
   const provider = allProviders?.find((p) => p.id === lastDeploy?.providerId);
   const ai = analysis?.aiAnalysis;
 
+  // Empty for a project that never deployed, and for a server provisioned
+  // before migration 0096 recorded one — in both cases the row is omitted
+  // rather than guessing a default the deploy may not have used.
+  const region = lastDeploy?.region ?? "";
+  const regionName = provider && region ? regionLabel(provider.provider, region) : null;
+
   const strategy = lastDeploy?.deployStrategy;
   const targetLabel = strategy ? DEPLOY_TARGET_LABELS[strategy] ?? strategy : null;
 
@@ -180,6 +197,19 @@ function DeployConfigCard({
             <span className="text-text-muted">Not selected yet</span>
           )}
         </ConfigRow>
+        {region && (
+          <ConfigRow label="Region">
+            {regionName ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden>{regionName.flag}</span>
+                {regionName.name}
+                <code className="font-mono text-xs text-text-muted">{region}</code>
+              </span>
+            ) : (
+              <code className="font-mono text-xs">{region}</code>
+            )}
+          </ConfigRow>
+        )}
         <ConfigRow label="Account">
           {provider ? provider.label : <span className="text-text-muted">—</span>}
         </ConfigRow>

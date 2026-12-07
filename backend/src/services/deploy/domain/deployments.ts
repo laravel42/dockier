@@ -2,6 +2,7 @@ import { supabaseAdmin } from "../../../shared/supabase/client.js";
 import { throwOnError, unwrapQuery, assertOwnership, normalizePagination, paginatedQuery } from "../../../shared/supabase/query.js";
 import type { DeployStrategy, DeploymentRow, DeploymentStatus, ServiceEntry } from "../types.js";
 import { rowToDeployment } from "./mappers.js";
+import { resolveDeploymentRegion } from "./deployment-region.js";
 import { DeployError, getProviderForTenant } from "./providers.js";
 import { createDeploymentRecord } from "./processor.js";
 import { safeRecordActivity } from "../../../shared/service-clients/activity.js";
@@ -48,14 +49,35 @@ export async function listDeployments(
 
   // Batch-fetch project names for all deployments in a single query
   const projectIds = [...new Set(result.data.map((d) => d.projectId).filter(Boolean))];
-  const projectNameMap = await getProjectNameMap(projectIds);
+  const [projectNameMap, serverRegionMap] = await Promise.all([
+    getProjectNameMap(projectIds),
+    getServerRegionMap(projectIds),
+  ]);
 
   const deployments = result.data.map((d) => ({
     ...d,
     projectName: projectNameMap.get(d.projectId) ?? "",
+    region: resolveDeploymentRegion(d.region, serverRegionMap.get(d.projectId)),
   }));
 
   return { deployments, total: result.total };
+}
+
+/**
+ * Batch-fetch the region each project's VM runs in — the only record of the
+ * wizard's region choice on the Dokploy path. See resolveDeploymentRegion.
+ */
+async function getServerRegionMap(projectIds: string[]): Promise<Map<string, string>> {
+  if (projectIds.length === 0) return new Map();
+  const { data } = await supabaseAdmin
+    .from("dokploy_servers")
+    .select("project_id, region")
+    .in("project_id", projectIds);
+  const map = new Map<string, string>();
+  for (const row of data ?? []) {
+    if (row.region) map.set(row.project_id, row.region);
+  }
+  return map;
 }
 
 /**
@@ -86,7 +108,12 @@ export async function getDeployment(deploymentId: string, tenantId: string) {
     internalMsg: "Failed to fetch deployment",
   });
   assertOwnership(deployment, tenantId, DeployError, "Not your deployment");
-  return rowToDeployment(deployment);
+  const mapped = rowToDeployment(deployment);
+  const serverRegions = await getServerRegionMap(mapped.projectId ? [mapped.projectId] : []);
+  return {
+    ...mapped,
+    region: resolveDeploymentRegion(mapped.region, serverRegions.get(mapped.projectId)),
+  };
 }
 
 // ─── Pipeline Domain Functions ─────────────────────────────────────
