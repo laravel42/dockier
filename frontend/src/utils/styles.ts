@@ -125,7 +125,7 @@ export const settingsCardInteractiveCls =
 export const settingsCardGridCls =
   "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3";
 
-/** List-page card grid (Projects, Deploy, Security Scans) */
+/** List-page card grid. Projects is the only list page left. */
 export const cardGridCls =
   "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4";
 

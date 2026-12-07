@@ -27,7 +27,7 @@ export default function EmptyScanState({
     <div className="flex flex-col gap-6 lg:flex-row">
       <div className="flex-1 min-w-0">
         <Button variant="ghost" onClick={onBack} iconLeft={<ChevronLeftIcon className="size-4" />} className="mb-6">
-          All Scans
+          Back to project
         </Button>
         <h1 className="font-display font-semibold text-text tracking-tight mb-2">{project.name}</h1>
         <div className={`${cardCls} p-6 text-center mt-6 sm:p-12`}>

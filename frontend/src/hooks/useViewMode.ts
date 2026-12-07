@@ -5,7 +5,7 @@ export type ViewMode = "cards" | "table";
 /**
  * Persists a cards/table view preference in localStorage.
  *
- * Used by Projects, Deployments, and Security Scans list pages
+ * Used by the Projects list page
  * to remember the user's layout choice across sessions.
  *
  * @param storageKey - localStorage key (e.g. "projects-view")

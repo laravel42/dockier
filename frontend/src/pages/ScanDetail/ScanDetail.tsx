@@ -59,7 +59,7 @@ export default function ScanDetail() {
         <PageError message={core.pageError || "Scan not found"} />
         <div className="text-center mt-4">
           <Button variant="secondary" onClick={goBack}>
-            Back to projects
+            {core.project ? "Back to project" : "Back to projects"}
           </Button>
         </div>
       </div>

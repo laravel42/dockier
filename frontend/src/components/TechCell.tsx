@@ -9,7 +9,7 @@ interface TechCellProps {
 }
 
 /**
- * Shared table cell for the Tech column on list pages (Projects, Deploy, Security Scans).
+ * Shared table cell for the Tech column on list pages (Projects, the only one left).
  * Renders up to 3 tech badges with a consistent loading + empty state.
  */
 export default function TechCell({ projectId, projectLangs, projectBadgeLoading, platform }: TechCellProps) {

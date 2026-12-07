@@ -18,8 +18,10 @@ export default function ScanHeader({ scan, project, liveStatus, onBack, onNaviga
   const status = effectiveScanStatus(liveStatus ?? scan.status, scan.summary);
   return (
     <>
+      {/* Scans live inside a project now, which is where onBack goes — it falls
+          back to the Projects list only when the owning project is unknown. */}
       <Button variant="ghost" onClick={onBack} iconLeft={<ChevronLeftIcon className="size-4" />} className="mb-6">
-        Back to Security Scans
+        {project ? "Back to project" : "Back to projects"}
       </Button>
 
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

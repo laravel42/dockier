@@ -15,7 +15,10 @@ export default function ScanDetailSkeleton({ onBack }: { onBack: () => void }) {
           className="mb-6 flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-text"
         >
           <ChevronLeftIcon className="size-4" />
-          Back to Security Scans
+          {/* The owning project is still loading, so this names the destination
+              onBack takes in every case but a missing project — and matches the
+              loaded header's label, so the text does not change under the cursor. */}
+          Back to project
         </button>
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
