@@ -567,9 +567,28 @@ describe("stageConfigureApp — container port + Node runtime env", () => {
     it("puts the moved global bin dir on PATH and keeps node-gyp + install", async () => {
       await run(node({ packageManager: "pnpm", packageManagerVersion: "11.22.0" }), someEnv);
       const cmd = envMap().RAILPACK_INSTALL_CMD;
-      expect(cmd).toContain('export PATH="${PNPM_HOME:-/opt/pnpm}/bin:$PATH"');
+      expect(cmd).toContain('export PNPM_HOME="${PNPM_HOME:-/opt/pnpm}"');
+      expect(cmd).toContain('export PATH="$PNPM_HOME/bin:$PATH"');
       expect(cmd).toContain("pnpm add -g node-gyp");
       expect(cmd).toContain("pnpm install --prefer-offline");
+    });
+
+    // RAILPACK_INSTALL_CMD names the step `install`; the PHP provider's node
+    // step is `install:node`, so the override would add a broken extra step
+    // instead of repairing anything (it already handles pnpm 11 itself).
+    it("leaves a Laravel repo's plan alone, even on pnpm 11", async () => {
+      await run(
+        {
+          hasDockerfile: false,
+          isStaticSite: false,
+          primaryLanguage: "php",
+          techStack: ["PHP", "Laravel", "Vite"],
+          packageManager: "pnpm",
+          packageManagerVersion: "11.10.0",
+        },
+        someEnv,
+      );
+      expect(envMap().RAILPACK_INSTALL_CMD).toBeUndefined();
     });
 
     it("leaves pnpm 10 and below alone — their bin dir is where Railpack expects", async () => {

@@ -372,7 +372,14 @@ export async function stageConfigureApp(params: {
   }
   // Repair the install step for pnpm 11+, whose global bin directory moved to a
   // place Railpack does not put on PATH (see withRailpackInstallCmd).
-  const finalEnv = withRailpackInstallCmd(withPackages, buildType, repoAnalysis.packageManager, repoAnalysis.packageManagerVersion);
+  const finalEnv = withRailpackInstallCmd(
+    withPackages,
+    buildType,
+    repoAnalysis.packageManager,
+    repoAnalysis.packageManagerVersion,
+    repoAnalysis.primaryLanguage,
+    repoAnalysis.techStack ?? [],
+  );
   if (!envHas(withPackages, "RAILPACK_INSTALL_CMD") && envHas(finalEnv, "RAILPACK_INSTALL_CMD")) {
     await log("[stage:configure-app] pnpm 11+ detected — overriding the Railpack install step so its global bin directory is on PATH.");
   }
@@ -998,6 +1005,17 @@ function effectivePnpmVersion(declared: string | undefined): string | undefined 
  * nothing in the repo to override the plan's pinned version. Never overrides a
  * user-set RAILPACK_INSTALL_CMD.
  *
+ * ALSO gated on the repo not being a PHP app, because RAILPACK_INSTALL_CMD is
+ * addressed to the step literally named `install`, and only the node provider
+ * names it that. A Laravel repo with a front-end gets the PHP provider's plan,
+ * whose node step is `install:node` — so the override does not replace it, it
+ * ADDS a step. That step carries none of the install step's env (no PNPM_HOME,
+ * so pnpm computed its global bin dir as /root/.local/share/pnpm/bin while PATH
+ * got the /opt/pnpm fallback) and failed the build with the very error it
+ * exists to prevent, while the provider's own `install:node` succeeded on pnpm
+ * 11.10.0 in the same build. Verified in a real Laravel + pnpm 11 deploy
+ * (2026-12-07, laravel42/web-maildrill).
+ *
  * shortcut: COPY "." makes the install layer's cache key the whole repo, where
  * Railpack copies only manifests and lockfiles. Drop this override once Railpack
  * resolves the package-manager version before planning the install step, or adds
@@ -1008,14 +1026,18 @@ function withRailpackInstallCmd(
   buildType: DokployBuildType,
   packageManager: string | undefined,
   packageManagerVersion: string | undefined,
+  primaryLanguage: string | undefined,
+  techStack: string[],
 ): Array<{ name: string; value: string }> {
   if (buildType !== "railpack" || packageManager !== "pnpm") return envVars;
   if (!pnpmMovedGlobalBinDir(packageManagerVersion)) return envVars;
+  if (isPhpApp(primaryLanguage, techStack)) return envVars;
   if (envHas(envVars, "RAILPACK_INSTALL_CMD")) return envVars;
 
-  // PNPM_HOME is set on the install step by Railpack itself; the default mirrors
-  // its PNPM_HOME constant in case that ever stops being exported.
-  const cmd = 'export PATH="${PNPM_HOME:-/opt/pnpm}/bin:$PATH"; pnpm add -g node-gyp && pnpm install --prefer-offline';
+  // PNPM_HOME is exported, not just read: pnpm derives its global bin dir from
+  // it, so setting it is what makes the dir we put on PATH the dir pnpm uses.
+  // The default mirrors Railpack's own PNPM_HOME constant.
+  const cmd = 'export PNPM_HOME="${PNPM_HOME:-/opt/pnpm}"; export PATH="$PNPM_HOME/bin:$PATH"; pnpm add -g node-gyp && pnpm install --prefer-offline';
   return [...envVars, { name: "RAILPACK_INSTALL_CMD", value: cmd }];
 }
 
