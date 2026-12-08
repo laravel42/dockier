@@ -174,8 +174,14 @@ async function ensureDatabase(params: {
     // Only reuse if the service still exists in Dokploy. A dangling mapping
     // (service deleted out-of-band) would otherwise wire the app to a hostname
     // that no longer resolves — the exact cause of the startup DB failure.
-    if (await client.databaseExists(existing.engine, existing.dokployDatabaseId)) {
+    const live = await client.findDatabase(existing.engine, existing.dokployDatabaseId);
+    if (live) {
       await log(`[stage:provision-databases] ✓ Reusing existing ${existing.engine} service: ${existing.dbHost}`);
+      if (!live.databasePassword) {
+        await log(
+          `[stage:provision-databases] ⚠ Dokploy returned no password for ${existing.dbHost}; the app's own DB_PASSWORD (if any) will be used.`,
+        );
+      }
       return {
         serviceType,
         engine: existing.engine,
@@ -185,10 +191,14 @@ async function ensureDatabase(params: {
         port: DEFAULT_PORTS[existing.engine] ?? 0,
         database: existing.dbName ?? undefined,
         user: existing.dbUser ?? undefined,
-        // The password lives only in Dokploy; on reuse we don't re-read it. The
-        // app's env already carries it from the first provision, so env injection
-        // only fills host/port/name/user when absent (see configure-app).
-        password: "",
+        // Re-read from Dokploy, which is the ONLY place the generated password
+        // is stored (the mapping row deliberately keeps no secret). It must be
+        // re-injected on every deploy: configure-app rewrites the whole Dokploy
+        // env from the DOCKIER project's env vars, which never contained the
+        // generated value — so a reuse that returned "" silently replaced a
+        // working DB_PASSWORD with the project's empty one, and Laravel's
+        // startup migrate died with "fe_sendauth: no password supplied".
+        password: live.databasePassword,
       };
     }
 

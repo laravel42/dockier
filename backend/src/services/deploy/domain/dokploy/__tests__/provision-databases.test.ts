@@ -25,7 +25,7 @@ describe("stageProvisionDatabases", () => {
     deployPostgres: ReturnType<typeof vi.fn>;
     createRedis: ReturnType<typeof vi.fn>;
     deployRedis: ReturnType<typeof vi.fn>;
-    databaseExists: ReturnType<typeof vi.fn>;
+    findDatabase: ReturnType<typeof vi.fn>;
   };
   let logLines: string[];
   const log = async (l: string) => { logLines.push(l); };
@@ -42,8 +42,8 @@ describe("stageProvisionDatabases", () => {
       createRedis: vi.fn(async () => ({ id: "r-1", appName: "app-cache-abc", name: "n", databasePassword: "pw" })),
       deployRedis: vi.fn(async () => undefined),
       // Default: a mapped service still exists (reuse path). Individual tests
-      // override this to false to exercise the stale-mapping recreate path.
-      databaseExists: vi.fn(async () => true),
+      // override this to null to exercise the stale-mapping recreate path.
+      findDatabase: vi.fn(async () => ({ id: "my-old", appName: "existing-host", name: "n", databaseName: "appdb", databaseUser: "dockier", databasePassword: "stored-pw" })),
     };
   });
 
@@ -129,11 +129,15 @@ describe("stageProvisionDatabases", () => {
       envVars: [],
     });
 
-    expect(client.databaseExists).toHaveBeenCalledWith("mysql", "my-old");
+    expect(client.findDatabase).toHaveBeenCalledWith("mysql", "my-old");
     expect(client.createMysql).not.toHaveBeenCalled();
     expect(deleteDatabaseMapping).not.toHaveBeenCalled();
-    // Reuse path also hands the app the Swarm-resolvable host.
-    expect(result.databases[0]).toMatchObject({ engine: "mysql", host: "tasks.existing-host" });
+    // Reuse path also hands the app the Swarm-resolvable host, AND Dokploy's
+    // stored password: configure-app rewrites the whole app env from the
+    // Dockier project's env vars on every deploy, so a reuse that returned no
+    // password replaced a working DB_PASSWORD with the project's empty one and
+    // Laravel's startup migrate failed with "no password supplied".
+    expect(result.databases[0]).toMatchObject({ engine: "mysql", host: "tasks.existing-host", password: "stored-pw" });
   });
 
   it("recreates the service when the mapped DB no longer exists in Dokploy (stale mapping)", async () => {
@@ -142,7 +146,7 @@ describe("stageProvisionDatabases", () => {
       dokployDatabaseId: "my-gone", dbHost: "dead-host", dbName: "credito_filament", dbUser: "dockier",
     };
     // The mapped service was deleted out-of-band in Dokploy.
-    client.databaseExists.mockResolvedValue(false);
+    client.findDatabase.mockResolvedValue(null);
 
     const result = await stageProvisionDatabases({
       ...base,
@@ -153,7 +157,7 @@ describe("stageProvisionDatabases", () => {
     });
 
     // Stale mapping cleared, then a fresh service created and wired in.
-    expect(client.databaseExists).toHaveBeenCalledWith("mysql", "my-gone");
+    expect(client.findDatabase).toHaveBeenCalledWith("mysql", "my-gone");
     expect(deleteDatabaseMapping).toHaveBeenCalledWith("proj-1", "database");
     expect(client.createMysql).toHaveBeenCalledOnce();
     expect(result.databases[0]).toMatchObject({ engine: "mysql", host: "tasks.app-database-abc" });

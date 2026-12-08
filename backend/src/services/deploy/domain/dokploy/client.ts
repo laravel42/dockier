@@ -514,22 +514,34 @@ export class DokployClient {
   }
 
   /**
-   * Whether a self-hosted database service still exists in Dokploy, by engine +
-   * id. Returns false on any lookup error (404 / deleted / unreachable) so a
+   * A self-hosted database service by engine + id, or null when it is gone.
+   * Returns null on any lookup error (404 / deleted / unreachable) so a
    * dangling mapping is treated as "recreate" rather than fatal. Never throws.
+   *
+   * The ROW, not a boolean: Dokploy is the only store that holds the generated
+   * `databasePassword`, and the reuse path needs it to re-inject DB_PASSWORD on
+   * every deploy (see ensureDatabase).
    */
-  async databaseExists(engine: string, databaseId: string): Promise<boolean> {
-    if (!databaseId) return false;
+  async findDatabase(engine: string, databaseId: string): Promise<DokployDatabase | null> {
+    if (!databaseId) return null;
     try {
       let svc: DokployDatabase;
       if (engine === "redis") svc = await this.getRedis(databaseId);
       else if (engine === "postgres") svc = await this.getPostgres(databaseId);
       else svc = await this.getMysql(databaseId);
-      return Boolean(svc?.id);
+      return svc?.id ? svc : null;
     } catch {
       // .one throws (typically 404) when the service was deleted.
-      return false;
+      return null;
     }
+  }
+
+  /**
+   * Whether a self-hosted database service still exists. Used by teardown to
+   * confirm a delete took effect; a dangling mapping is "recreate", not fatal.
+   */
+  async databaseExists(engine: string, databaseId: string): Promise<boolean> {
+    return (await this.findDatabase(engine, databaseId)) !== null;
   }
 
   // ─── Git Providers ─────────────────────────────────────────────

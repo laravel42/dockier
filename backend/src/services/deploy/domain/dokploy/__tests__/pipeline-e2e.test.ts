@@ -146,7 +146,9 @@ const clientMethods = {
   deployPostgres: vi.fn(async () => undefined),
   createRedis: vi.fn(async () => ({ id: "r-1", appName: "myapp-cache-abcdef", name: "cache", databasePassword: "pw" })),
   deployRedis: vi.fn(async () => undefined),
-  // Reused DB services are verified to still exist; default to "exists".
+  // Reused DB services are looked up to confirm they still exist and to re-read
+  // Dokploy's stored password; default to "exists".
+  findDatabase: vi.fn(async () => ({ id: "db-1", appName: "myapp-database-abcdef", name: "db", databaseName: "appdb", databaseUser: "dockier", databasePassword: "pw" })),
   databaseExists: vi.fn(async () => true),
   // No triggerAIFix: Dokploy has no such procedure (see stages/ai-diagnosis.ts).
 };
