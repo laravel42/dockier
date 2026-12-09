@@ -62,6 +62,8 @@
     "wrangler": "^4.102.0"
   },
   "dependencies": {
+    "@neon/config": "^1.14.18",
+    "@neon/env": "^2.1.21",
     "dotenv": "^17.4.2"
   }
 }

@@ -28,3 +28,4 @@ supabase/.temp
 
 # Git worktrees created for agent runs
 .worktrees/
+.neon
