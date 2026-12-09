@@ -12,11 +12,61 @@
 # Postgres and an embedded Elasticsearch — so a container is the only sane way
 # to run it. The app itself just needs SONARQUBE_URL to point here.
 #
-# NOT the app's database. Supabase holds the product's data; SonarQube gets its
-# own Postgres because it manages its own schema and would otherwise be a second
-# writer in the application database.
+# NOT the app's database. The product's data lives in Neon, reached through the
+# `postgrest` service below; SonarQube gets its own Postgres because it manages
+# its own schema and would otherwise be a second writer in the app's database.
 
 services:
+  # Every `.from(...)` query in the backend goes through here. It is the local
+  # stand-in for the PostgREST service that runs beside the backend in Railway,
+  # and it replaced Supabase's hosted PostgREST — which is why the backend's query
+  # code did not have to change at all.
+  #
+  # Published on the host because `pnpm backend:dev` runs outside this network.
+  # In Railway it must have NO public domain: PostgREST authorizes purely from the
+  # `role` claim of the token it is handed, so there is nothing behind it.
+  postgrest:
+    # Pinned for the same reason as the SonarQube tag: `latest` would move the
+    # behaviour the backend's error handling depends on (PGRST116, 23505).
+    image: postgrest/postgrest:v16.7
+    environment:
+      # `PGRST_DB_URI` and not `${DATABASE_URL}`, and that is not a style choice.
+      # Compose resolves an interpolation from the SHELL environment before the
+      # `.env` file, so `${DATABASE_URL}` silently picked up a stale value left in
+      # a developer's shell and pointed this container at the old Supabase
+      # database — which answered, which is what makes it dangerous. These names
+      # exist nowhere but `.env`, so there is nothing stale to inherit. Same
+      # lesson as the `source .env` note in infra/setup-external-db.sh.
+      #
+      # It must be the POOLED Neon URL: PostgREST keeps its own pool on top, and
+      # the two multiply otherwise.
+      PGRST_DB_URI: ${PGRST_DB_URI:?PGRST_DB_URI is required — the pooled Neon URL, see .env.example}
+      # Must match POSTGREST_JWT_SECRET in .env, or every query answers 401.
+      PGRST_JWT_SECRET: ${POSTGREST_JWT_SECRET:?POSTGREST_JWT_SECRET is required}
+      PGRST_DB_SCHEMAS: public
+      # There is deliberately NO `PGRST_DB_ANON_ROLE`. Setting it is what lets
+      # PostgREST serve a request that carries no token, as that role — and the
+      # role this backend needs is the table owner, so an anon role would hand
+      # full read and write access to anyone who could reach the port. Verified:
+      # with it set, `curl` without a token answered 200 and listed the projects.
+      # Without it, an unauthenticated request is 401 and the role comes only
+      # from the signed `role` claim, which is POSTGREST_ROLE in .env.
+      # 1000 is load-bearing, not a tuning knob: it is the cap Supabase applied,
+      # and `selectAllRows` plus the paginated helpers in shared/supabase/query.ts
+      # are written around it. Raising it silently changes what an unpaged select
+      # returns; lowering it breaks pagination.
+      PGRST_DB_MAX_ROWS: 1000
+      PGRST_SERVER_PORT: 3000
+      # /live and /ready, for a platform probe. Not wired to a compose
+      # healthcheck: this image is built from scratch and ships no shell, curl or
+      # wget, so there is no command to run inside it. The backend therefore waits
+      # on `service_started` and postgrest-js retries a 503 on reads.
+      PGRST_ADMIN_SERVER_PORT: 3001
+      PGRST_LOG_LEVEL: ${POSTGREST_LOG_LEVEL:-error}
+    ports:
+      - "${POSTGREST_PORT:-3010}:3000"
+    restart: unless-stopped
+
   sonarqube-db:
     image: postgres:17-alpine
     environment:
@@ -107,6 +157,9 @@ services:
       # inside the compose network SonarQube is the `sonarqube` service on its
       # own port; localhost here is the backend container itself.
       SONARQUBE_URL: http://sonarqube:9000
+      # Same reasoning: .env points at the published host port, which from inside
+      # the network would be this container.
+      POSTGREST_URL: http://postgrest:3000
     # Scans spawn a runner that spawns Semgrep and sonar-scanner. Without an
     # init as PID 1, descendants orphaned by a killed scan are reparented to
     # node, which never reaps them, and they pile up as zombies.
@@ -116,6 +169,11 @@ services:
       # backend does not need it to serve requests — a scan without it reports
       # the engine as skipped instead of failing.
       sonarqube:
+        condition: service_started
+      # Started, not healthy: the image ships no shell for a healthcheck command
+      # (see above). PostgREST answers 503 until its schema cache is loaded, and
+      # postgrest-js retries that on reads.
+      postgrest:
         condition: service_started
     ports:
       - "${BACKEND_PORT:-4000}:4000"

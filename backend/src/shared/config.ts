@@ -1,18 +1,7 @@
 import { z } from "zod";
 import { bootstrapEnv } from "./env/load.js";
-import { isSupabasePublishableKey, isSupabaseSecretKey } from "./supabase/keys.js";
 import { logger } from "./logger.js";
 import { SERVICE_NAMES } from "./constants/services.js";
-
-const supabasePublishableKeySchema = z
-  .string()
-  .min(20)
-  .refine(isSupabasePublishableKey, "Must be a Supabase publishable key (sb_publishable_...)");
-
-const supabaseSecretKeySchema = z
-  .string()
-  .min(20)
-  .refine(isSupabaseSecretKey, "Must be a Supabase secret key (sb_secret_...)");
 
 /**
  * An optional variable where a blank value means "not set".
@@ -41,11 +30,28 @@ const envObjectSchema = z
     SERVICE_NAME: z
       .enum(SERVICE_NAMES)
       .default("gateway"),
-    SUPABASE_URL: z.url(),
-    SUPABASE_PUBLISHABLE_KEY: supabasePublishableKeySchema,
-    SUPABASE_SECRET_KEY: optionalEnv(supabaseSecretKeySchema),
-    /** @deprecated Use SUPABASE_SECRET_KEY (sb_secret_...) instead. */
-    SUPABASE_SERVICE_ROLE_KEY: optionalEnv(z.string().min(20)),
+    /**
+     * The PostgREST instance in front of Postgres, which every `.from(...)` query
+     * goes through. Replaces `SUPABASE_URL` plus its publishable and secret keys.
+     *
+     * It must NOT be reachable from the internet: PostgREST authorizes purely from
+     * the `role` claim of the token below, so there is no second check behind it.
+     * In Railway that means a private-network address and no public domain.
+     */
+    POSTGREST_URL: z.url(),
+    /**
+     * Signs the service token sent to PostgREST, and must match that instance's
+     * `PGRST_JWT_SECRET`. Separate from `JWT_SECRET` on purpose: rotating the one
+     * that signs user sessions would otherwise break database access, and rotating
+     * database access would sign every user out.
+     */
+    POSTGREST_JWT_SECRET: z.string().min(32),
+    /**
+     * The Postgres role the backend acts as. It owns the tables, which is what lets
+     * it bypass RLS the way the Supabase service key used to. Configurable because
+     * the owner's name is chosen by the provider — Neon calls it `neondb_owner`.
+     */
+    POSTGREST_ROLE: z.string().min(1).default("neondb_owner"),
     // Signs every session token with HS256, so a short secret can be brute-forced offline from one token.
     JWT_SECRET: z.string().min(32),
     CORS_ORIGIN: z.string().default("*"),
@@ -111,15 +117,7 @@ const envObjectSchema = z
     DIRECT_URL: optionalEnv(z.string().min(1)),
   });
 // Typed explicitly so editors that do not infer through the large object schema do not flag implicit any.
-const envSchema = envObjectSchema.superRefine((data: z.output<typeof envObjectSchema>, ctx: z.RefinementCtx) => {
-  if (!data.SUPABASE_SECRET_KEY && !data.SUPABASE_SERVICE_ROLE_KEY) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Set SUPABASE_SECRET_KEY (sb_secret_...) or legacy SUPABASE_SERVICE_ROLE_KEY",
-      path: ["SUPABASE_SECRET_KEY"],
-    });
-  }
-});
+const envSchema = envObjectSchema;
 
 export type AppEnv = z.infer<typeof envSchema>;
 
@@ -183,11 +181,18 @@ function parseEnv(): AppEnv {
     }
 }
 
-  // Warn when the deprecated legacy key is in use
-  if (parsed.SUPABASE_SERVICE_ROLE_KEY && !parsed.SUPABASE_SECRET_KEY) {
+  // PostgREST authorizes purely by the role claim in the token it is handed, so a
+  // publicly reachable instance is a door into the whole database for anyone who
+  // obtains that token, with nothing behind it. Only a warning: the address is not
+  // something this process can verify, and refusing to boot over a pattern match
+  // would be worse than saying so.
+  if (
+    parsed.NODE_ENV === "production" &&
+    !/^https?:\/\/(localhost|127\.|\[?::1|[^/]*\.railway\.internal|postgrest)/.test(parsed.POSTGREST_URL)
+  ) {
     logger.warn(
-      "[config] SUPABASE_SERVICE_ROLE_KEY is deprecated — migrate to SUPABASE_SECRET_KEY (sb_secret_...). " +
-      "Support will be removed in a future release.",
+      "[config] POSTGREST_URL does not look like a private address. PostgREST must not be published to the " +
+      "internet: the service token is the only check in front of it.",
     );
   }
 

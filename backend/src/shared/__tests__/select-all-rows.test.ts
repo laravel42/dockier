@@ -5,8 +5,7 @@
  * each page gets a fresh query, and an error stops the loop and is returned.
  */
 import { describe, it, expect } from "vitest";
-import type { PostgrestError } from "@supabase/supabase-js";
-import { selectAllRows } from "../supabase/query.js";
+import { selectAllRows, type PostgrestError } from "../database/query.js";
 
 /** A fake table whose server answers at most `cap` rows per request, like max_rows. */
 function table(rows: number[], cap: number, failAtOffset?: number) {

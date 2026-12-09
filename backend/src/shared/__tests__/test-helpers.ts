@@ -59,9 +59,9 @@ export function createTestEnv(overrides: Record<string, unknown> = {}) {
     NODE_ENV: "test",
     PORT: 4000,
     SERVICE_NAME: "gateway",
-    SUPABASE_URL: "https://test.supabase.co",
-    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_key_minimum_length",
-    SUPABASE_SECRET_KEY: "sb_secret_test_key_minimum_length_value",
+    POSTGREST_URL: "http://127.0.0.1:3010",
+    POSTGREST_JWT_SECRET: "test-postgrest-secret-at-least-32-chars",
+    POSTGREST_ROLE: "neondb_owner",
     JWT_SECRET: TEST_JWT_SECRET,
     CORS_ORIGIN: "*",
     ...overrides,
@@ -125,14 +125,14 @@ export interface PermissionMockOptions {
  *
  * Call this in each test that needs authenticated/authorized access.
  *
- * @param mockFrom - The vi.fn() that replaces supabaseAdmin.from()
+ * @param mockFrom - The vi.fn() that replaces dbClient.from()
  * @param opts - Override membership, role, or permissions
  *
  * @example
  * ```ts
  * const mockFrom = vi.fn();
- * vi.mock("../../../shared/supabase/client.js", () => ({
- *   supabaseAdmin: { from: (...args: unknown[]) => mockFrom(...args) },
+ * vi.mock("../../../shared/database/client.js", () => ({
+ *   dbClient: { from: (...args: unknown[]) => mockFrom(...args) },
  * }));
  *
  * // Grant all permissions:

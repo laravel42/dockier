@@ -60,7 +60,7 @@ export type DomainErrorConstructor<E extends Error = Error> = new (
  *
  * @example
  * ```ts
- * const { data, error } = await supabaseAdmin.from("projects").select("*").eq("id", id).single();
+ * const { data, error } = await dbClient.from("projects").select("*").eq("id", id).single();
  * throwOnError(error, ProjectsError, { notFoundMsg: "Project not found" });
  * ```
  */
@@ -89,7 +89,7 @@ export function throwOnError<E extends Error>(
  *
  * @example
  * ```ts
- * const { data, error } = await supabaseAdmin.from("projects").select("*").eq("id", id).single();
+ * const { data, error } = await dbClient.from("projects").select("*").eq("id", id).single();
  * throwOnError(error, ProjectsError, { notFoundMsg: "Project not found" });
  * const project = assertFound(data, ProjectsError, "Project not found");
  * ```
@@ -111,7 +111,7 @@ export function assertFound<T, E extends Error>(
  *
  * @example
  * ```ts
- * const { data, error } = await supabaseAdmin.from("projects").select("*").eq("id", id).single();
+ * const { data, error } = await dbClient.from("projects").select("*").eq("id", id).single();
  * const project = unwrapQuery(data, error, ProjectsError, {
  *   notFoundMsg: "Project not found",
  *   internalMsg: "Failed to fetch project",
@@ -134,7 +134,7 @@ export function unwrapQuery<T, E extends Error>(
  *
  * @example
  * ```ts
- * const { data, error } = await supabaseAdmin.from("projects").select("*").eq("organization_id", tenantId);
+ * const { data, error } = await dbClient.from("projects").select("*").eq("organization_id", tenantId);
  * const rows = unwrapList(data, error, ProjectsError, { internalMsg: "Failed to list projects" });
  * ```
  */
@@ -154,7 +154,7 @@ export function unwrapList<T, E extends Error>(
  *
  * @example
  * ```ts
- * const { error } = await supabaseAdmin.from("projects").insert(payload);
+ * const { error } = await dbClient.from("projects").insert(payload);
  * throwOnMutationError(error, ProjectsError, {
  *   internalMsg: "Failed to create project",
  *   duplicateMsg: "A project with this name already exists",
@@ -191,7 +191,7 @@ export interface DeleteOrThrowOptions {
  * @example
  * ```ts
  * await deleteOrThrow(
- *   supabaseAdmin
+ *   dbClient
  *     .from("commands")
  *     .delete({ count: "exact" })
  *     .eq("organization_id", tenantId)
@@ -261,7 +261,7 @@ export interface PaginationParams {
  * @example
  * ```ts
  * const { limit, offset } = normalizePagination(params);
- * const query = supabaseAdmin.from("projects").select("*").range(offset, offset + limit - 1);
+ * const query = dbClient.from("projects").select("*").range(offset, offset + limit - 1);
  * ```
  */
 export function normalizePagination(params: PaginationParams): { limit: number; offset: number } {
@@ -304,7 +304,7 @@ export interface PaginatedResult<T> {
  *
  * @example
  * ```ts
- * const query = supabaseAdmin
+ * const query = dbClient
  *   .from("deployments")
  *   .select("*", { count: "exact" })
  *   .eq("organization_id", tenantId)

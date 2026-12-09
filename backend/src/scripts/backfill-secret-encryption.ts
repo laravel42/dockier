@@ -6,15 +6,12 @@
  * inside this process, not in Postgres. Idempotent — the filters only match
  * rows that still have no encrypted copy.
  */
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-
-import { initConfig, env } from "../shared/config.js";
+import { initConfig } from "../shared/config.js";
 import { encryptJson } from "../shared/auth/crypto.js";
-import { resolveSupabaseSecretKey } from "../shared/supabase/keys.js";
-import type { Database } from "../shared/supabase/types.js";
+import { dbClient } from "../shared/database/client.js";
 import { getErrMsg } from "../shared/utils/error-message.js";
 
-type Db = SupabaseClient<Database>;
+type Db = typeof dbClient;
 
 async function backfillGitConnections(db: Db): Promise<number> {
   let migrated = 0;
@@ -78,13 +75,9 @@ async function backfillServerProviders(db: Db): Promise<number> {
 async function main(): Promise<void> {
   await initConfig();
 
-  // Built here, not imported from shared/supabase/client.js: that module calls
-  // createClient(env.SUPABASE_URL, ...) at load time, and ESM evaluates imports
-  // before this file's body — so importing it threw "Config not initialized"
-  // before initConfig() could run. Same approach as seed-admin.ts.
-  const db: Db = createClient<Database>(env.SUPABASE_URL, resolveSupabaseSecretKey(env), {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  // The shared client is built on first use, so importing it here is safe: nothing
+  // reads the config until the first query, which is after initConfig() above.
+  const db: Db = dbClient;
 
   const connections = await backfillGitConnections(db);
   const providers = await backfillServerProviders(db);

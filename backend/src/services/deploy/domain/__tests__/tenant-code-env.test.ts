@@ -14,7 +14,7 @@ function asUid(uid: number) {
 
 describe("buildChildEnv", () => {
   beforeEach(() => {
-    vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_do_not_leak");
+    vi.stubEnv("POSTGREST_JWT_SECRET", "postgrest_secret_do_not_leak");
     vi.stubEnv("JWT_SECRET", "jwt_do_not_leak");
     vi.stubEnv("ENV_ENCRYPTION_KEY", "key_do_not_leak");
   });

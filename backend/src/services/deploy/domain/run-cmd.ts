@@ -13,7 +13,7 @@ export interface RunCmdOptions {
    *
    * Both halves are load-bearing, and the environment alone is NOT enough: a child of the same
    * uid can read /proc/<ppid>/environ and recover every variable this process was started with —
-   * ENV_ENCRYPTION_KEY, JWT_SECRET, SUPABASE_SECRET_KEY, DATABASE_URL, DOKPLOY_API_TOKEN. A
+   * ENV_ENCRYPTION_KEY, JWT_SECRET, POSTGREST_JWT_SECRET, DATABASE_URL, DOKPLOY_API_TOKEN. A
    * three-line postinstall in any repository published as a static site was enough. Dropping to
    * `builder` makes that file unreadable (mode 0400, owned by root) and takes the rest of the
    * filesystem out of write reach at the same time.

@@ -1,4 +1,4 @@
-export { supabaseAdmin } from "./client.js";
+export { dbClient } from "./client.js";
 export { DomainError, type BaseDomainErrorCode, type ErrorMetadata } from "./errors.js";
 export {
   throwOnError,
