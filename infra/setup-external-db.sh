@@ -197,3 +197,18 @@ for file in "${PENDING[@]}"; do
 done
 
 log "Applied ${#PENDING[@]} migration(s) to $TARGET"
+
+# PostgREST caches the schema at boot and will not see a new table, column or
+# function until it reloads. Until then the backend answers
+# "Could not find the 'x' column of 'y' in the schema cache" — a 500 that looks
+# like a code bug and is not one.
+#
+# `NOTIFY pgrst, 'reload schema'` is the documented way and does NOT work here:
+# PostgREST connects through Neon's pooler, which is PgBouncer in transaction
+# mode, and LISTEN/NOTIFY does not cross it. So the only reliable trigger is
+# restarting the service, which this script cannot do for a remote deployment.
+printf '\n'
+log "PostgREST must reload its schema cache before the backend can see this change:"
+log "  local:   docker compose restart postgrest"
+log "  Railway: restart the postgrest service"
+log "Skip it only if no migration above added or renamed a table, column or function."

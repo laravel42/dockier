@@ -31,6 +31,19 @@ const envObjectSchema = z
       .enum(SERVICE_NAMES)
       .default("gateway"),
     /**
+     * Neon Auth (Managed Better Auth). `NEON_AUTH_BASE_URL` is the auth server and
+     * doubles as the expected `iss` claim; `NEON_AUTH_JWKS_URL` is where its
+     * signing keys are published. Both are written by `neon deploy` / `neon env
+     * pull` when `neon.ts` declares `auth: true`.
+     *
+     * Optional because the backend must still boot without them: the demo and
+     * password sign-ins, and every already-issued tenant token, work with Neon Auth
+     * absent. `POST /auth/neon/exchange` is the only thing that needs them, and it
+     * answers 503 rather than failing at startup.
+     */
+    NEON_AUTH_BASE_URL: optionalEnv(z.url()),
+    NEON_AUTH_JWKS_URL: optionalEnv(z.url()),
+    /**
      * The PostgREST instance in front of Postgres, which every `.from(...)` query
      * goes through. Replaces `SUPABASE_URL` plus its publishable and secret keys.
      *

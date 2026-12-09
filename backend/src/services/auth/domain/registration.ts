@@ -7,6 +7,7 @@ import { throwOnError } from "../../../shared/database/query.js";
 import { seedDefaultRoles } from "../../roles/seed.js";
 import { listMembershipsForUser, type Membership } from "./membership.js";
 import { verifyEmailCode, type OtpMetadata } from "./email-otp.js";
+import type { NeonIdentity } from "../../../shared/auth/neon-identity.js";
 import { signTenantToken, signTwoFactorChallenge, verifyTwoFactorChallenge, type TwoFactorChallenge } from "./session.js";
 import { isTwoFactorEnabled, verifySecondFactor } from "./two-factor.js";
 import { emit } from "../../../shared/events.js";
@@ -35,6 +36,125 @@ export async function findUserIdByEmail(email: string): Promise<string | null> {
 /** The demo user's id, created on first use. Development only. */
 export async function resolveDemoUserId(email: string): Promise<string> {
   return (await findUserIdByEmail(email)) ?? randomUUID();
+}
+
+/**
+ * Turn a verified Neon Auth identity into a session in this product.
+ *
+ * Neon Auth owns the credential; everything past this point is ours. The account
+ * is found by `auth_subject` first, which is the only identifier Neon controls and
+ * the only one that cannot be claimed by someone else.
+ *
+ * **Linking an existing account by email requires a verified address.** On a first
+ * sign-in the subject is unknown, so the only way to reach an account that already
+ * exists is to match its email — and if an unverified address were enough, anyone
+ * could register that email at Neon and take over the Dockier account behind it.
+ * Creating a NEW account from an unverified address is fine, because there is
+ * nothing to steal; it is the link that has to be earned.
+ *
+ * Note the branch setting this depends on: "Verify email at signup" is OFF by
+ * default on a Neon branch, so until it is enabled no existing account can be
+ * linked, and the refusal below is what a returning user sees.
+ */
+export async function provisionFromNeonIdentity(params: {
+  identity: NeonIdentity;
+  tenantSlug?: string;
+  tenantName?: string;
+}): Promise<LoginResult | TwoFactorRequiredResult> {
+  const { identity } = params;
+
+  const { data: bySubject, error: subjectError } = await dbClient
+    .from("users")
+    .select("id, email, name")
+    .eq("auth_subject", identity.subject)
+    .maybeSingle();
+  throwOnError(subjectError, RegistrationError, { internalMsg: "Failed to look up the account" });
+
+  let userId = bySubject?.id;
+  let displayName = bySubject?.name;
+
+  if (!userId) {
+    const { data: byEmail, error: emailError } = await dbClient
+      .from("users")
+      .select("id, name, auth_subject")
+      .eq("email", identity.email)
+      .maybeSingle();
+    throwOnError(emailError, RegistrationError, { internalMsg: "Failed to look up the account" });
+
+    if (byEmail) {
+      // Someone else's Neon identity already owns this row. Two subjects cannot
+      // share an account, and silently re-pointing it would hand the account over.
+      if (byEmail.auth_subject && byEmail.auth_subject !== identity.subject) {
+        throw new RegistrationError(
+          "This email is already linked to a different sign-in. Contact an administrator.",
+          "forbidden",
+        );
+      }
+      if (!identity.emailVerified) {
+        throw new RegistrationError(
+          "Confirm your email address with Neon before signing in, so the existing account can be linked to it.",
+          "forbidden",
+        );
+      }
+
+      // Conditional on the column still being NULL, so two concurrent first
+      // sign-ins cannot both believe they linked it.
+      const { data: linked, error: linkError } = await dbClient
+        .from("users")
+        .update({ auth_subject: identity.subject, updated_at: nowIso() })
+        .eq("id", byEmail.id)
+        .is("auth_subject", null)
+        .select("id")
+        .maybeSingle();
+      throwOnError(linkError, RegistrationError, { internalMsg: "Failed to link the account" });
+      if (!linked) {
+        throw new RegistrationError("This email is already linked to a different sign-in.", "forbidden");
+      }
+
+      userId = byEmail.id;
+      displayName = byEmail.name;
+    }
+  }
+
+  if (!userId) {
+    // A brand-new account. `users.id` is generated here and stays ours.
+    userId = randomUUID();
+    const { error: insertError } = await dbClient.from("users").insert({
+      id: userId,
+      email: identity.email,
+      name: identity.name || identity.email.split("@")[0],
+      auth_subject: identity.subject,
+      organization_id: null,
+      created_at: nowIso(),
+    });
+    if (insertError) {
+      // Two concurrent first sign-ins for the same new address: one wins the
+      // unique index, and the loser reads the winner's row instead of failing.
+      if (insertError.code === "23505") {
+        const existing = await findUserIdByEmail(identity.email);
+        if (!existing) throw new RegistrationError("Failed to create the account", "internal", insertError);
+        userId = existing;
+      } else {
+        throw new RegistrationError("Failed to create the account", "internal", insertError);
+      }
+    }
+    displayName = identity.name || identity.email.split("@")[0];
+  }
+
+  const challenge: TwoFactorChallenge = {
+    userId,
+    email: identity.email,
+    displayName: displayName || identity.email.split("@")[0],
+    tenantSlug: params.tenantSlug,
+    tenantName: params.tenantName,
+  };
+
+  // Unchanged from the email-code path: a second factor still gates OUR session.
+  // Neon Auth has no MFA, so this is the only place 2FA is enforced.
+  if (await isTwoFactorEnabled(userId)) {
+    return { twoFactorRequired: true, challengeToken: signTwoFactorChallenge(challenge) };
+  }
+  return provisionSession(challenge);
 }
 
 export interface DemoLoginResult {

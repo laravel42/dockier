@@ -22,10 +22,12 @@ import {
   getAuthenticatedUser,
 } from "../domain/membership.js";
 import { issueEmailCode } from "../domain/email-otp.js";
+import { isNeonAuthConfigured, verifyNeonToken } from "../../../shared/auth/neon-identity.js";
 import {
   findUserIdByEmail,
   performDemoLogin,
   performPasswordLogin,
+  provisionFromNeonIdentity,
   verifyOtpAndProvision,
 } from "../domain/registration.js";
 
@@ -179,6 +181,65 @@ export async function registerAuthenticationRoutes(app: FastifyInstance) {
         tenantName: request.body.tenantName,
       });
     },
+  );
+
+  // ─── Exchange a Neon Auth token for a tenant session ───────────────────────
+  //
+  // Neon Auth proves the identity; this issues the session. Its token cannot BE
+  // the session: EdDSA, 15 minutes, and no custom claims, so it cannot carry the
+  // `tenantId` every other route reads. The client calls this once after signing
+  // in with `@neon/auth` and then uses the token returned here.
+  //
+  // Rate limited like the other verify endpoints. It is unauthenticated by
+  // design — the Neon token in the body IS the credential — and a forged one is
+  // cheap to reject but not free, since rejection needs a signature check.
+  typed.post(
+    "/auth/neon/exchange",
+    {
+      preHandler: [authVerifyLimit],
+      schema: {
+        tags: ["auth"],
+        summary: "Exchange a Neon Auth token for a tenant-scoped API JWT",
+        body: z.object({
+          token: z.string().min(16).max(4096),
+          tenantSlug: z.string().min(2).max(60).optional(),
+          tenantName: z.string().min(2).max(120).optional(),
+        }),
+        response: {
+          200: z.union([
+            z.object({ session: authSessionSchema, memberships: z.array(membershipSchema) }),
+            // Same shape as the email-code path: 2FA still gates OUR session.
+            z.object({ twoFactorRequired: z.literal(true), challengeToken: z.string() }),
+          ]),
+        },
+      },
+    },
+    async (request) => {
+      const identity = await verifyNeonToken(request.body.token);
+      return await provisionFromNeonIdentity({
+        identity,
+        tenantSlug: request.body.tenantSlug,
+        tenantName: request.body.tenantName,
+      });
+    },
+  );
+
+  // Lets the sign-in page know whether to offer Neon Auth at all, so a deployment
+  // without it shows one working option instead of a button that 503s.
+  typed.get(
+    "/auth/neon/config",
+    {
+      schema: {
+        tags: ["auth"],
+        summary: "Whether sign-in with Neon Auth is available on this server",
+        response: { 200: z.object({ enabled: z.boolean(), baseUrl: z.string().nullable() }) },
+      },
+    },
+    async () => ({
+      enabled: isNeonAuthConfigured(),
+      // The auth server URL is public by nature: the browser has to reach it.
+      baseUrl: env.NEON_AUTH_BASE_URL ?? null,
+    }),
   );
 
   // ─── Auth Me ───────────────────────────────────────────────────────────────

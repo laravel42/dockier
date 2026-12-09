@@ -41,6 +41,12 @@ export type Database = {
           id: string;
           email: string;
           password_hash: string | null;
+          /**
+           * Neon Auth `sub` claim (migration 0001, the first after the baseline).
+           * NULL until the person signs in through Neon Auth. Never a foreign key:
+           * `id` is this product's own identifier.
+           */
+          auth_subject: string | null;
           name: string;
           organization_id: string | null;
           avatar_url: string | null;

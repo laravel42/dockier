@@ -7,7 +7,11 @@ This folder is the **single source of truth** for Dockier’s Postgres schema.
 - `0000_baseline.sql` — the whole schema in one file, and right now the only active migration
 - `legacy/` — migrations `0003`-`0101`, kept as the historical record and **never applied again**
 
-A new schema change is a new numbered file here, starting at `0102`.
+A new schema change is a new numbered file here, counting on **from the baseline**:
+`0001`, `0002`, and so on. Not from the highest number in `legacy/` — those numbers
+belong to a history that `0000_baseline.sql` replaced, and continuing them would
+suggest the legacy files are still part of the sequence. `0001_users_auth_subject.sql`
+is the first one.
 
 ## The baseline
 
