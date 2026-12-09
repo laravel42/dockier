@@ -9,19 +9,24 @@ This folder is the **single source of truth** for Dockier’s Postgres schema.
 
 ## Apply
 
-From repo root (reads `MIGRATE_URL`, pooler URLs, or `DATABASE_URL` from `.env`):
+From the repo root (reads `MIGRATE_URL`, then `DIRECT_URL`, then `DATABASE_URL` from `.env`):
 
 ```bash
 pnpm db:migrate
 ```
 
-On IPv4-only networks, prefer Supavisor **session pooler** URL (`MIGRATE_URL`, port 5432) over direct `db.*.supabase.co` (IPv6 on free tier). See `.env.example`.
+`MIGRATE_URL` must be a DIRECT connection, not a transaction pooler: DDL needs a session, and `CREATE INDEX CONCURRENTLY` fails outright through a pooler. See `.env.example`.
 
-Optional Supabase CLI:
+`pnpm db:migrate --dry-run` lists what is pending without applying it. The runner
+asks for confirmation and names the target host, because it can point at production;
+`--yes` skips the prompt but refuses a target that came from the shell environment
+rather than from `.env`.
+
+To start over on a throwaway database (destructive — drops every table and function
+in `public`):
 
 ```bash
-pnpm db:link
-pnpm db:push    # same script as db:migrate
+psql "$MIGRATE_URL" -f infra/db/reset-db.sql
 ```
 
 ## Conventions

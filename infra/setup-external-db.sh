@@ -1,69 +1,187 @@
 #!/usr/bin/env bash
-# Apply supabase/migrations to a remote Postgres database (Supabase, Neon, etc.).
+# Apply migrations/ to a Postgres database in numeric order.
+#
+# Replaces `supabase db push`. The migrations are plain SQL and the ledger is
+# ours, so the Supabase CLI is no longer involved; this needs only `psql`.
+#
+# The ledger is `dockier_migrations.schema_migrations`, read at runtime by
+# backend/src/shared/database/migration-state.ts to answer /readyz. Its `version`
+# values are the four-digit filename prefixes, the same format the Supabase CLI
+# used, so backend/src/shared/database/migration-manifest.ts needs no change.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-log() {
-  printf '→ %s\n' "$*"
-}
+MIGRATIONS_DIR="migrations"
+BOOTSTRAP_FILE="infra/db/bootstrap-legacy-compat.sql"
+LEDGER_SCHEMA="dockier_migrations"
+LEDGER_TABLE="$LEDGER_SCHEMA.schema_migrations"
+LEGACY_LEDGER="supabase_migrations.schema_migrations"
 
+log() { printf '→ %s\n' "$*"; }
 die() {
   printf '✗ %s\n' "$*" >&2
   exit 1
 }
 
-if ! command -v supabase >/dev/null 2>&1; then
-  die "Missing supabase CLI. Run: pnpm install"
-fi
+ASSUME_YES=0
+DRY_RUN=0
+for arg in "$@"; do
+  case "$arg" in
+    -y | --yes) ASSUME_YES=1 ;;
+    -n | --dry-run) DRY_RUN=1 ;;
+    *) die "Unknown argument: $arg (supported: -y/--yes, -n/--dry-run)" ;;
+  esac
+done
 
-if [[ -f "$ROOT_DIR/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "$ROOT_DIR/.env"
-  set +a
-  log "Loaded .env"
-fi
+command -v psql >/dev/null 2>&1 ||
+  die "Missing psql. Install the Postgres client: brew install postgresql@18"
 
-# Migration URL priority:
-# 1. MIGRATE_URL (explicit, e.g. Supavisor session pooler for IPv4-only networks)
-# 2. DIRECT_URL / DATABASE_URL when host is pooler.supabase.com (IPv4)
-# 3. DATABASE_URL, then DIRECT_URL (direct db.*.supabase.co requires IPv6 on free tier)
-DB_URL="${MIGRATE_URL:-}"
-
-if [[ -z "$DB_URL" ]]; then
-  for candidate in "${DIRECT_URL:-}" "${DATABASE_URL:-}"; do
-    if [[ -n "$candidate" && "$candidate" == *"pooler.supabase.com"* ]]; then
-      DB_URL="$candidate"
-      break
-    fi
-  done
-fi
-
-if [[ -z "$DB_URL" ]]; then
-  DB_URL="${DATABASE_URL:-${DIRECT_URL:-}}"
-fi
-
-if [[ -n "$DB_URL" ]]; then
-  if [[ "$DB_URL" == *"db."*".supabase.co"* && "$DB_URL" != *"pooler.supabase.com"* ]]; then
-    log "Applying migrations from supabase/migrations (direct connection — requires IPv6)"
-  elif [[ -n "${MIGRATE_URL:-}" ]]; then
-    log "Applying migrations from supabase/migrations via MIGRATE_URL"
-  else
-    log "Applying migrations from supabase/migrations via pooler URL"
+# Read one value from .env WITHOUT sourcing the file.
+#
+# `set -a; source .env` cannot be used here and the reason is not cosmetic: a
+# connection URL contains `&` (Neon appends `channel_binding=require`), and the
+# shell reads `VAR=a&b` as "run the assignment in a background subshell, then
+# run b". The variable is then unset in this shell, the script silently falls
+# back to whatever the surrounding environment already had -- a stale value
+# inherited from whoever launched it -- and points at the wrong database while
+# reporting success. That happened, against production.
+env_value() {
+  local key="$1" line
+  [[ -f "$ROOT_DIR/.env" ]] || return 0
+  line=$(grep -m1 -E "^[[:space:]]*${key}=" "$ROOT_DIR/.env" || true)
+  [[ -n "$line" ]] || return 0
+  line="${line#*=}"
+  line="${line%$'\r'}"
+  # Strip one matching pair of surrounding quotes, if present.
+  if [[ "$line" == \"*\" || "$line" == \'*\' ]]; then
+    line="${line:1:${#line}-2}"
   fi
-  # Supabase CLI v3: database commands target the LOCAL stack unless told
-  # otherwise, and --db-url is deprecated in favour of --remote=<url>. The push
-  # asks for confirmation before changing a hosted database; that prompt is
-  # deliberate here — this script is run by hand and can point at production.
-  exec supabase db push --remote="$DB_URL" "$@"
+  printf '%s' "$line"
+}
+
+# DDL needs a session-mode connection: a transaction pooler cannot hold the
+# advisory state some statements need, and CREATE INDEX CONCURRENTLY fails
+# outright. MIGRATE_URL is the explicit override for exactly that reason.
+#
+# The file wins over the environment. An operator who edits .env expects that
+# edit to take effect, and the inherited-value fallback above is precisely how a
+# run ends up somewhere nobody chose.
+FROM_FILE=1
+DB_URL="$(env_value MIGRATE_URL)"
+[[ -n "$DB_URL" ]] || DB_URL="$(env_value DIRECT_URL)"
+[[ -n "$DB_URL" ]] || DB_URL="$(env_value DATABASE_URL)"
+if [[ -z "$DB_URL" ]]; then
+  FROM_FILE=0
+  DB_URL="${MIGRATE_URL:-${DIRECT_URL:-${DATABASE_URL:-}}}"
+fi
+[[ -n "$DB_URL" ]] ||
+  die "Set MIGRATE_URL (preferred), DIRECT_URL or DATABASE_URL in .env"
+
+# Never auto-approve a target nobody wrote down. Unattended runs must name the
+# database in .env; an inherited environment variable is not a choice.
+if [[ "$ASSUME_YES" -eq 1 && "$FROM_FILE" -eq 0 ]]; then
+  die "--yes needs MIGRATE_URL/DIRECT_URL/DATABASE_URL in .env; refusing a target taken from the environment"
 fi
 
-if [[ -f "$ROOT_DIR/supabase/.temp/project-ref" ]] || [[ -f "$ROOT_DIR/supabase/.branches/_current_branch" ]]; then
-  log "Applying migrations to linked Supabase project (pnpm db:link)"
-  # Bare `db push` reaches the local stack on v3, never the linked project.
-  exec supabase db push --remote "$@"
+# Host and database only. The prompt has to name the target -- this script is run
+# by hand and can point at production -- and the password must not reach the
+# terminal, the scrollback or a CI log.
+TARGET=$(printf '%s' "$DB_URL" | sed -E 's#^[a-z+]+://[^@]*@##; s#\?.*$##')
+
+psql_q() { psql "$DB_URL" -v ON_ERROR_STOP=1 -q "$@"; }
+
+# ─── Ledger ─────────────────────────────────────────────────────────────────
+
+psql_q \
+  -c "CREATE SCHEMA IF NOT EXISTS $LEDGER_SCHEMA" \
+  -c "CREATE TABLE IF NOT EXISTS $LEDGER_TABLE (
+        version    TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )"
+
+# Adopt the Supabase CLI's ledger when migrating an existing database, so a
+# history that is already applied is never replayed over live data. Only when
+# ours is still empty: after that, ours is the record.
+ADOPTED=$(psql "$DB_URL" -At -v ON_ERROR_STOP=1 -c "
+  WITH copied AS (
+    INSERT INTO $LEDGER_TABLE (version, name)
+    SELECT version, COALESCE(name, 'adopted')
+    FROM $LEGACY_LEDGER
+    WHERE to_regclass('$LEGACY_LEDGER') IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM $LEDGER_TABLE)
+    ON CONFLICT (version) DO NOTHING
+    RETURNING 1
+  )
+  SELECT count(*) FROM copied;" 2>/dev/null || echo 0)
+if [[ "$ADOPTED" != "0" ]]; then
+  log "Adopted $ADOPTED applied versions from the legacy Supabase ledger"
 fi
 
-die "Set MIGRATE_URL (Supavisor session pooler), DATABASE_URL, or DIRECT_URL in .env, or link a project with pnpm db:link before running pnpm db:migrate"
+APPLIED=$(psql "$DB_URL" -At -v ON_ERROR_STOP=1 -c "SELECT version FROM $LEDGER_TABLE")
+
+# ─── What is pending ────────────────────────────────────────────────────────
+
+PENDING=()
+for file in "$MIGRATIONS_DIR"/[0-9]*.sql; do
+  base="$(basename "$file" .sql)"
+  [[ "$base" =~ ^[0-9]{4}_[A-Za-z0-9_-]+$ ]] ||
+    die "Migration filename is not NNNN_name.sql: $file"
+  version="${base%%_*}"
+  grep -qxF "$version" <<<"$APPLIED" || PENDING+=("$file")
+done
+
+if [[ ${#PENDING[@]} -eq 0 ]]; then
+  log "Up to date: $TARGET has all $(grep -c . <<<"$APPLIED") migrations applied"
+  exit 0
+fi
+
+printf '→ Target:  %s\n' "$TARGET"
+printf '→ Pending: %d migration(s)\n' "${#PENDING[@]}"
+for file in "${PENDING[@]}"; do printf '    %s\n' "$(basename "$file")"; done
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+  log "Dry run — nothing was applied"
+  exit 0
+fi
+
+if [[ "$ASSUME_YES" -ne 1 ]]; then
+  read -r -p "Apply to the database above? [y/N] " reply
+  [[ "$reply" == [yY] ]] || die "Aborted"
+fi
+
+# ─── Bootstrap ──────────────────────────────────────────────────────────────
+
+# Only on a database with no history: the shims exist so the Supabase-era
+# migrations can replay, and a later migration drops them again. Re-running this
+# on a migrated database would recreate what that migration deliberately removed.
+if [[ -z "$APPLIED" ]]; then
+  log "Fresh database — applying $BOOTSTRAP_FILE"
+  psql_q --single-transaction -f "$BOOTSTRAP_FILE"
+fi
+
+# ─── Apply ──────────────────────────────────────────────────────────────────
+
+for file in "${PENDING[@]}"; do
+  base="$(basename "$file" .sql)"
+  version="${base%%_*}"
+  name="${base#*_}"
+
+  # CREATE INDEX CONCURRENTLY cannot run inside a transaction block. Those
+  # migrations are applied unwrapped, so a failure halfway leaves the ledger
+  # unwritten and the next run replays the file -- which is why every statement
+  # in them is guarded with IF NOT EXISTS.
+  record="INSERT INTO $LEDGER_TABLE (version, name) VALUES ('$version', '$name')"
+
+  if grep -qi "CONCURRENTLY" "$file"; then
+    log "$base (no transaction: uses CONCURRENTLY)"
+    psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$file" -c "$record"
+  else
+    log "$base"
+    psql "$DB_URL" -v ON_ERROR_STOP=1 -q --single-transaction -f "$file" -c "$record"
+  fi
+done
+
+log "Applied ${#PENDING[@]} migration(s) to $TARGET"

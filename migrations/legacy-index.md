@@ -1,6 +1,7 @@
 # Legacy migration mapping
 
-Historical source migrations were consolidated into `supabase/migrations/`.
+Historical source migrations were consolidated into `migrations/`. The paths below are
+the original Supabase CLI filenames, kept as a record of where each file came from.
 
 ## Service migrations -> canonical files
 

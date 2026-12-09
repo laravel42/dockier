@@ -6,10 +6,16 @@
  * the same way, and nothing anywhere said so. An operator had no signal short
  * of reading application logs.
  *
- * Read through a bare `pg.Client` rather than `supabaseAdmin`, because
- * `supabase_migrations` is not in PostgREST's exposed schemas and therefore
- * cannot be selected through the REST client at all. Precedent:
+ * Read through a bare `pg.Client` rather than the REST client, because
+ * `dockier_migrations` is not in PostgREST's exposed schemas and therefore
+ * cannot be selected through it at all. Precedent:
  * `services/code-analysis/domain/scan-queue-reconcile.ts`.
+ *
+ * The ledger is written by `infra/setup-external-db.sh`. Its name is this
+ * project's, not a provider's: it was `supabase_migrations.schema_migrations`
+ * while the Supabase CLI owned the table, and that script adopts the old table's
+ * contents once when migrating an existing database, so a history already
+ * applied is never replayed.
  */
 
 import pg from "pg";
@@ -45,7 +51,7 @@ async function readAppliedVersions(databaseUrl: string): Promise<Set<string>> {
     // Bounded so a probe can never hang on a struggling database.
     await client.query("SET statement_timeout = '2s'");
     const { rows } = await client.query<{ version: string }>(
-      "SELECT version FROM supabase_migrations.schema_migrations",
+      "SELECT version FROM dockier_migrations.schema_migrations",
     );
     return new Set(rows.map((r) => r.version));
   } finally {

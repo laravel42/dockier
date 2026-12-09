@@ -76,7 +76,7 @@ describe("getMigrationState", () => {
   });
 
   it("fails open to unknown when the ledger cannot be read", async () => {
-    // A role without access to supabase_migrations must not mark a healthy
+    // A role without access to the ledger schema must not mark a healthy
     // instance degraded. A diagnostic that invents outages is worse than none.
     connectError = new Error("permission denied for schema supabase_migrations");
 

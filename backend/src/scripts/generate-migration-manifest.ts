@@ -1,10 +1,10 @@
 /**
- * Regenerate `shared/database/migration-manifest.ts` from `supabase/migrations/`.
+ * Regenerate `shared/database/migration-manifest.ts` from `migrations/`.
  *
  * Run with `pnpm --filter @dockier/backend-fastify migrations:manifest` after
  * adding a migration. A checked-in manifest rather than a runtime directory
  * read, because `backend/Dockerfile` copies only `backend` and `code-analysis`
- * — `supabase/` is not in the production image. It also makes the expected set
+ * — `migrations/` is not in the production image. It also makes the expected set
  * diff-visible in review, which a directory read never is.
  */
 
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..");
-const migrationsDir = join(repoRoot, "supabase", "migrations");
+const migrationsDir = join(repoRoot, "migrations");
 const outputPath = join(here, "..", "shared", "database", "migration-manifest.ts");
 
 /** `0075_static_domain_certificates.sql` → `0075`. */
@@ -30,12 +30,12 @@ function main(): void {
   const versions = versionsFromDirectory(migrationsDir);
 
   const body = `/**
- * Canonical migration versions, generated from \`supabase/migrations/\`.
+ * Canonical migration versions, generated from \`migrations/\`.
  *
  * DO NOT EDIT BY HAND. Run:
  *   pnpm --filter @dockier/backend-fastify migrations:manifest
  *
- * Exists because \`supabase/\` is not copied into the production image, so the
+ * Exists because \`migrations/\` is not copied into the production image, so the
  * expected set cannot be read from disk at runtime. A test asserts this file
  * matches the directory, so a new migration without a regenerated manifest
  * fails CI.
