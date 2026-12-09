@@ -1,6 +1,6 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapList } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapList } from "../../../shared/database/query.js";
 import { escapePostgrestLike } from "../../../shared/http/security.js";
 import { logger } from "../../../shared/logger.js";
 import type { ActivityRow } from "../schemas.js";
@@ -20,7 +20,7 @@ export async function listActivity(params: {
 }): Promise<{ activity: ActivityResponse[]; total: number }> {
   const { tenantId, projectId, limit = 50, offset = 0, search } = params;
 
-  let query = supabaseAdmin
+  let query = dbClient
     .from("project_activity")
     .select("*, users!project_activity_user_id_fkey(name)", { count: "exact" })
     .eq("organization_id", tenantId)
@@ -63,13 +63,13 @@ export async function recordActivity(params: {
 }): Promise<void> {
   const { tenantId, projectId, userId, eventType, description, metadata } = params;
 
-  const { error } = await supabaseAdmin.from("project_activity").insert({
+  const { error } = await dbClient.from("project_activity").insert({
     organization_id: tenantId,
     project_id: projectId,
     user_id: userId ?? null,
     event_type: eventType,
     description,
-    metadata: (metadata ?? {}) as unknown as import("../../../shared/supabase/types.js").Json,
+    metadata: (metadata ?? {}) as unknown as import("../../../shared/database/types.js").Json,
   });
 
   throwOnError(error, ActivityError, { internalMsg: "Failed to record activity" });

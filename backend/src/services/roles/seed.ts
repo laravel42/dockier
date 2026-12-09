@@ -8,7 +8,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { supabaseAdmin } from "../../shared/supabase/client.js";
+import { dbClient } from "../../shared/database/client.js";
 import { PERMISSION_DEFINITIONS } from "../../shared/permissions/constants.js";
 import { DEFAULT_ROLE_TEMPLATES, SYSTEM_ROLE_KEYS } from "../../shared/permissions/role-templates.js";
 
@@ -30,7 +30,7 @@ export async function seedPermissions(): Promise<void> {
     description: def.description,
   }));
 
-  await supabaseAdmin.from("permissions").upsert(rows, { onConflict: "key", ignoreDuplicates: true });
+  await dbClient.from("permissions").upsert(rows, { onConflict: "key", ignoreDuplicates: true });
 }
 
 /**
@@ -52,7 +52,7 @@ export async function seedDefaultRoles(organizationId: string): Promise<SeededRo
     const roleId = randomUUID();
 
     // Check if role already exists for this org+system_key
-    const { data: existing } = await supabaseAdmin
+    const { data: existing } = await dbClient
       .from("roles")
       .select("id")
       .eq("organization_id", organizationId)
@@ -64,7 +64,7 @@ export async function seedDefaultRoles(organizationId: string): Promise<SeededRo
     if (existing) {
       finalRoleId = existing.id;
     } else {
-      const { error } = await supabaseAdmin.from("roles").insert({
+      const { error } = await dbClient.from("roles").insert({
         id: roleId,
         organization_id: organizationId,
         name: template.name,
@@ -76,7 +76,7 @@ export async function seedDefaultRoles(organizationId: string): Promise<SeededRo
       });
       if (error) {
         // Race condition: another request created it. Fetch the existing one.
-        const { data: raceExisting } = await supabaseAdmin
+        const { data: raceExisting } = await dbClient
           .from("roles")
           .select("id")
           .eq("organization_id", organizationId)
@@ -94,7 +94,7 @@ export async function seedDefaultRoles(organizationId: string): Promise<SeededRo
       }));
 
       if (permRows.length > 0) {
-        await supabaseAdmin
+        await dbClient
           .from("role_permissions")
           .upsert(permRows, { onConflict: "role_id,permission_id", ignoreDuplicates: true });
       }

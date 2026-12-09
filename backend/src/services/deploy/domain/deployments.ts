@@ -1,5 +1,5 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { throwOnError, unwrapQuery, assertOwnership, normalizePagination, paginatedQuery } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { throwOnError, unwrapQuery, assertOwnership, normalizePagination, paginatedQuery } from "../../../shared/database/query.js";
 import type { DeployStrategy, DeploymentRow, DeploymentStatus, ServiceEntry } from "../types.js";
 import { rowToDeployment } from "./mappers.js";
 import { resolveDeploymentRegion } from "./deployment-region.js";
@@ -32,7 +32,7 @@ export async function listDeployments(
 ): Promise<ListDeploymentsResult> {
   const { limit, offset } = normalizePagination(filters ?? {});
 
-  let query = supabaseAdmin
+  let query = dbClient
     .from("deployments")
     .select("*", { count: "exact" })
     .eq("organization_id", tenantId)
@@ -69,7 +69,7 @@ export async function listDeployments(
  */
 async function getServerRegionMap(projectIds: string[]): Promise<Map<string, string>> {
   if (projectIds.length === 0) return new Map();
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("dokploy_servers")
     .select("project_id, region")
     .in("project_id", projectIds);
@@ -86,7 +86,7 @@ async function getServerRegionMap(projectIds: string[]): Promise<Map<string, str
  */
 async function getProjectNameMap(projectIds: string[]): Promise<Map<string, string>> {
   if (projectIds.length === 0) return new Map();
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("projects")
     .select("id, name")
     .in("id", projectIds);
@@ -98,7 +98,7 @@ async function getProjectNameMap(projectIds: string[]): Promise<Map<string, stri
 }
 
 export async function getDeployment(deploymentId: string, tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("deployments")
     .select("*")
     .eq("id", deploymentId)
@@ -122,7 +122,7 @@ export async function getDeployment(deploymentId: string, tenantId: string) {
  * Get the current status of a deployment (used for idempotency guards).
  */
 export async function getDeploymentCurrentStatus(deploymentId: string): Promise<string | null> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("deployments")
     .select("status")
     .eq("id", deploymentId)
@@ -144,7 +144,7 @@ export async function getDeploymentCurrentStatus(deploymentId: string): Promise<
 export async function appendDeploymentLog(deploymentId: string, line: string): Promise<void> {
   const sanitized = line.replace(/\0/g, "");
   try {
-    const { error } = await supabaseAdmin.rpc("append_deployment_log", {
+    const { error } = await dbClient.rpc("append_deployment_log", {
       p_deployment_id: deploymentId,
       p_line: sanitized,
     });
@@ -161,7 +161,7 @@ export async function appendDeploymentLog(deploymentId: string, line: string): P
  * Used by the pipeline to transition between building → deploying → success/failed.
  */
 export async function setDeploymentStatus(deploymentId: string, status: DeploymentStatus, extra?: Record<string, unknown>): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("deployments")
     .update({ status, updated_at: nowIso(), ...extra })
     .eq("id", deploymentId);
@@ -172,7 +172,7 @@ export async function setDeploymentStatus(deploymentId: string, status: Deployme
  * Update specific fields on a deployment record (commit_hash, docker_image, etc.).
  */
 export async function patchDeployment(deploymentId: string, fields: Partial<DeploymentRow>): Promise<void> {
-  const { error } = await supabaseAdmin.from("deployments").update(fields).eq("id", deploymentId);
+  const { error } = await dbClient.from("deployments").update(fields).eq("id", deploymentId);
   throwOnError(error, DeployError, { internalMsg: "Failed to update deployment" });
 }
 
@@ -186,7 +186,7 @@ export async function findCachedImage(
   commitHash: string,
   excludeDeploymentId: string,
 ): Promise<string | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("deployments")
     .select("docker_image")
     .eq("repo", repo)
@@ -215,7 +215,7 @@ export async function findCachedImage(
  * webhooks may arrive for already-deleted resources.
  */
 export async function getDeploymentForWebhook(deploymentId: string): Promise<{ id: string } | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("deployments")
     .select("id")
     .eq("id", deploymentId)
@@ -421,7 +421,7 @@ const CANCELLABLE_STATUSES = ["pending", "building", "deploying"];
  * status can be cancelled.
  */
 export async function cancelDeployment(deploymentId: string, tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("deployments")
     .select("*")
     .eq("id", deploymentId)
@@ -443,7 +443,7 @@ export async function cancelDeployment(deploymentId: string, tenantId: string) {
 
   // Use optimistic locking: only cancel if status is still cancellable.
   // This prevents overwriting a concurrent transition (e.g., building → success).
-  const { data: updated, error: updateError } = await supabaseAdmin
+  const { data: updated, error: updateError } = await dbClient
     .from("deployments")
     .update({
       status: "cancelled",
@@ -462,7 +462,7 @@ export async function cancelDeployment(deploymentId: string, tenantId: string) {
   if (!updated) {
     // Race lost — status changed between the read and the update.
     // Re-fetch current state and return it so the client sees the real status.
-    const { data: current } = await supabaseAdmin
+    const { data: current } = await dbClient
       .from("deployments")
       .select("*")
       .eq("id", deploymentId)

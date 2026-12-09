@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { selectAllRows, throwOnError, unwrapList } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { selectAllRows, throwOnError, unwrapList } from "../../../shared/database/query.js";
 import { CodeAnalysisError } from "./scans.js";
 
 /** "custom" holds overrides of the shared system custom rules; it is not exposed by the routes. */
@@ -24,7 +24,7 @@ export async function listRuleOverrides(tenantId: string, tool: OverrideTool): P
   // override past the 1000-row cap would let a disabled rule run again. rule_id is
   // unique per organization (the upsert's conflict key), so the order is total.
   const { data, error } = await selectAllRows(() =>
-    supabaseAdmin
+    dbClient
       .from(table)
       .select("id,rule_id,enabled")
       .eq("organization_id", tenantId)
@@ -54,6 +54,6 @@ export async function upsertRuleOverride(params: UpsertRuleOverrideParams): Prom
     rule_id: ruleId,
     enabled,
   };
-  const { error } = await supabaseAdmin.from(table).upsert(payload, { onConflict: "organization_id,rule_id" });
+  const { error } = await dbClient.from(table).upsert(payload, { onConflict: "organization_id,rule_id" });
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to upsert rule override" });
 }

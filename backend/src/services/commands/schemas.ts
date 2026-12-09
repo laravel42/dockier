@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { TableRow } from "../../shared/supabase/types.js";
+import type { TableRow } from "../../shared/database/types.js";
 
 export const commandStatusSchema = z.enum(["running", "finished", "failed", "timed_out"]);
 

@@ -1,6 +1,6 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { unwrapQuery, paginatedQuery, deleteOrThrow } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { unwrapQuery, paginatedQuery, deleteOrThrow } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { enqueueCommand, COMMAND_JOB_EXPIRE_SECONDS } from "./worker.js";
 import { logger } from "../../../shared/logger.js";
@@ -23,7 +23,7 @@ export async function runCommand(params: {
   const { tenantId, projectId, userId, command, correlationId } = params;
 
   // Insert command record with "running" status
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("commands")
     .insert({
       organization_id: tenantId,
@@ -50,7 +50,7 @@ export async function runCommand(params: {
     });
   } catch {
     // If enqueue fails, mark the command as failed so it doesn't stay stuck
-    await supabaseAdmin
+    await dbClient
       .from("commands")
       .update({ status: "failed", output: "Failed to dispatch command for execution.", finished_at: nowIso() })
       .eq("id", row.id)
@@ -83,7 +83,7 @@ export const STALE_COMMAND_OUTPUT =
  * if this update fails.
  */
 async function failStaleCommands(tenantId: string, projectId: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("commands")
     .update({ status: "failed", output: STALE_COMMAND_OUTPUT, finished_at: nowIso() })
     .eq("organization_id", tenantId)
@@ -103,7 +103,7 @@ export async function listCommands(params: {
 
   await failStaleCommands(tenantId, projectId);
 
-  const query = supabaseAdmin
+  const query = dbClient
     .from("commands")
     .select("*", { count: "exact" })
     .eq("organization_id", tenantId)
@@ -125,7 +125,7 @@ export async function getCommand(params: {
 }): Promise<CommandResponse> {
   const { tenantId, projectId, commandId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("commands")
     .select("*")
     .eq("organization_id", tenantId)
@@ -146,7 +146,7 @@ export async function deleteCommand(params: {
   const { tenantId, projectId, commandId } = params;
 
   await deleteOrThrow(
-    supabaseAdmin
+    dbClient
       .from("commands")
       .delete({ count: "exact" })
       .eq("organization_id", tenantId)

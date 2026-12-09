@@ -9,8 +9,8 @@
  *   pipeline builds that specific version.
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { unwrapQuery, assertOwnership } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { unwrapQuery, assertOwnership } from "../../../shared/database/query.js";
 import { getProviderCredentialsSafe } from "../../../lib/provider-credentials.js";
 import { DeployError } from "./providers.js";
 import { createAndEnqueueDeployment } from "./deployments.js";
@@ -90,7 +90,7 @@ export async function rollbackToDeployment(deploymentId: string, tenantId: strin
 
   // Store the pinned commit on the new deployment so the pipeline knows
   // to check out this specific SHA rather than HEAD.
-  await supabaseAdmin
+  await dbClient
     .from("deployments")
     .update({ commit_hash: source.commit_hash })
     .eq("id", deployment.id)
@@ -102,7 +102,7 @@ export async function rollbackToDeployment(deploymentId: string, tenantId: strin
 // ─── Internal ──────────────────────────────────────────────────────
 
 async function getSourceDeployment(deploymentId: string, tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("deployments")
     .select("*")
     .eq("id", deploymentId)

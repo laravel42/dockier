@@ -29,10 +29,10 @@ vi.mock("../domain/domains.js", () => ({
   listDomains: (...a: unknown[]) => mockListDomains(...a),
 }));
 
-// supabaseAdmin is only used for cert status writeback — stub a chainable no-op.
+// dbClient is only used for cert status writeback — stub a chainable no-op.
 const certUpdates: Array<Record<string, unknown>> = [];
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       select: () => ({
         eq: () => ({

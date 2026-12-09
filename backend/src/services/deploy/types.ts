@@ -1,4 +1,4 @@
-import type { TableRow } from "../../shared/supabase/types.js";
+import type { TableRow } from "../../shared/database/types.js";
 
 export type ServiceEntry = {
   type: string;

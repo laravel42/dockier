@@ -12,7 +12,7 @@
 import { urlSeg } from "./provider-client.js";
 import type { ConnectionLike } from "./provider-client.js";
 import { authHeaders, baseUrl } from "./provider-client.js";
-import { DomainError } from "../../../../shared/supabase/errors.js";
+import { DomainError } from "../../../../shared/database/errors.js";
 import { guardedFetch } from "../../../../shared/http/guarded-fetch.js";
 
 export class GitHubApiError extends DomainError {

@@ -1,4 +1,4 @@
-import type { TableRow } from "../../../shared/supabase/types.js";
+import type { TableRow } from "../../../shared/database/types.js";
 import { SYSTEM_ROLE_KEYS } from "../../../shared/permissions/role-templates.js";
 
 type RoleRow = TableRow<"roles">;

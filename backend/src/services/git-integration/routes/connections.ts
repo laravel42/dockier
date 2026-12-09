@@ -7,7 +7,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { getAuth } from "../../../shared/auth/auth.js";
 import { connectionIdParamsSchema, connectionSchema, listConnectionsResponseSchema, providerSchema, successResponseSchema } from "../schemas.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { tenantRateLimit } from "../../../shared/http/rate-limit.js";
 import { PERMISSIONS } from "../../../shared/permissions/constants.js";
 import {
@@ -22,7 +22,7 @@ import { requireConnection } from "./shared.js";
 
 export async function registerConnectionRoutes(app: FastifyInstance) {
   const typed = app.withTypeProvider<ZodTypeProvider>();
-  const db = supabaseAdmin;
+  const db = dbClient;
   const log = app.log;
 
   typed.post(

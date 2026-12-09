@@ -24,8 +24,8 @@ const row = {
   created_at: "2026-11-07T00:00:00.000Z", updated_at: "2026-11-07T00:00:00.000Z",
 };
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       select: () => chain({ data: row, error: null }),
       update: (payload: Record<string, unknown>) => {

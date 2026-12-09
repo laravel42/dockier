@@ -31,8 +31,8 @@ function rolePermissionsTable() {
   };
   return chain;
 }
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => (table === "role_permissions" ? rolePermissionsTable() : mockFrom(table)),
     auth: { admin: {} },
   },

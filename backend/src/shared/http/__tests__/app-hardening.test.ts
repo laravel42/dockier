@@ -13,8 +13,8 @@ import type { FastifyInstance } from "fastify";
 import { createTestEnv } from "../../__tests__/test-helpers.js";
 
 vi.mock("../../config.js", () => ({ env: createTestEnv() }));
-vi.mock("../../supabase/client.js", () => ({
-  supabaseAdmin: { from: vi.fn(), auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() } },
+vi.mock("../../database/client.js", () => ({
+  dbClient: { from: vi.fn(), auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() } },
 }));
 
 let app: FastifyInstance;

@@ -54,8 +54,8 @@ vi.mock("../../../../../shared/utils/time.js", () => ({
 }));
 
 const dbUpdateEq = vi.fn().mockResolvedValue({ data: null, error: null });
-vi.mock("../../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: vi.fn().mockReturnValue({
       select: vi.fn().mockReturnThis(),
       update: vi.fn().mockReturnValue({ eq: (...a: unknown[]) => dbUpdateEq(...a) }),

@@ -35,8 +35,8 @@ function table(name: string) {
   return chain;
 }
 
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: (t: string) => table(t), rpc: (...a: unknown[]) => mockRpc(...a), auth: { admin: {} } },
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: { from: (t: string) => table(t), rpc: (...a: unknown[]) => mockRpc(...a), auth: { admin: {} } },
 }));
 
 const { getUser, listUsers } = await import("../domain/users.js");

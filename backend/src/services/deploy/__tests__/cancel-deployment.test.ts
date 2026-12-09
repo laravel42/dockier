@@ -28,8 +28,8 @@ let singleRows: Array<Record<string, unknown> | null> = [];
 let updatedRow: Record<string, unknown> | null = null;
 const logLines: string[] = [];
 
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => {
       const chain = {
         select: () => chain,

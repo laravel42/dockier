@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const rows = vi.hoisted(() => ({ list: [] as Record<string, unknown>[], updated: [] as string[], raced: new Set<string>() }));
 
-vi.mock("../../../shared/supabase/client.js", () => {
+vi.mock("../../../shared/database/client.js", () => {
   const listQuery = () => {
     const q = {
       select: () => q,
@@ -29,7 +29,7 @@ vi.mock("../../../shared/supabase/client.js", () => {
     };
     return q;
   };
-  return { supabaseAdmin: { from: () => ({ ...listQuery(), update: () => updateQuery() }) } };
+  return { dbClient: { from: () => ({ ...listQuery(), update: () => updateQuery() }) } };
 });
 
 const emit = vi.hoisted(() => vi.fn());

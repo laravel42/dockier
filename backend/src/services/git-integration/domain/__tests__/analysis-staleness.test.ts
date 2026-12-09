@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 // cache.ts imports the Supabase client, which reads config at load time.
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: {} }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: {} }));
 
 const { isAnalysisStale } = await import("../cache.js");
 

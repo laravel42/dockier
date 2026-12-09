@@ -1,6 +1,6 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, unwrapList, deleteOrThrow } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, unwrapList, deleteOrThrow } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import type { DomainRow, SslCertificateRow } from "../schemas.js";
 import {
@@ -24,7 +24,7 @@ export async function getDomainById(params: {
 }): Promise<DomainResponse | null> {
   const { tenantId, projectId, domainId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("domains")
     .select("*")
     .eq("id", domainId)
@@ -43,7 +43,7 @@ export async function listDomains(params: {
 }): Promise<DomainResponse[]> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("domains")
     .select("*")
     .eq("organization_id", tenantId)
@@ -63,7 +63,7 @@ export async function createDomain(params: {
   const { tenantId, projectId, name } = params;
 
   // Check if any domains exist already — first one becomes primary
-  const { count, error: countError } = await supabaseAdmin
+  const { count, error: countError } = await dbClient
     .from("domains")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", tenantId)
@@ -81,7 +81,7 @@ export async function createDomain(params: {
   // conditions need different messages: one is "you already added this", the
   // other is "another project owns it", and only the second needs the user to
   // go somewhere else to fix it.
-  const { data: sameProject, error: sameProjectError } = await supabaseAdmin
+  const { data: sameProject, error: sameProjectError } = await dbClient
     .from("domains")
     .select("id")
     .eq("organization_id", tenantId)
@@ -95,7 +95,7 @@ export async function createDomain(params: {
     throw new DomainsError(`"${name}" is already added to this project.`, "conflict");
   }
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("domains")
     .insert({
       organization_id: tenantId,
@@ -130,7 +130,7 @@ export async function updateDomain(params: {
 
   // If setting as primary, unset all others first
   if (isPrimary) {
-    const { error: unsetError } = await supabaseAdmin
+    const { error: unsetError } = await dbClient
       .from("domains")
       .update({ is_primary: false, updated_at: nowIso() })
       .eq("organization_id", tenantId)
@@ -143,7 +143,7 @@ export async function updateDomain(params: {
   if (redirectWww !== undefined) updates.redirect_www = redirectWww;
   if (wildcard !== undefined) updates.wildcard = wildcard;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("domains")
     .update(updates)
     .eq("id", domainId)
@@ -168,7 +168,7 @@ export async function deleteDomain(params: {
   const { tenantId, projectId, domainId } = params;
 
   // Check if the domain being deleted is currently the primary domain
-  const { data: domain, error: fetchError } = await supabaseAdmin
+  const { data: domain, error: fetchError } = await dbClient
     .from("domains")
     .select("is_primary")
     .eq("id", domainId)
@@ -179,7 +179,7 @@ export async function deleteDomain(params: {
   const row = unwrapQuery(domain, fetchError, DomainsError, { notFoundMsg: "Domain not found" });
 
   await deleteOrThrow(
-    supabaseAdmin
+    dbClient
       .from("domains")
       .delete({ count: "exact" })
       .eq("id", domainId)
@@ -191,7 +191,7 @@ export async function deleteDomain(params: {
 
   // If the deleted domain was primary, promote the oldest remaining domain
   if (row.is_primary) {
-    const { data: nextDomain } = await supabaseAdmin
+    const { data: nextDomain } = await dbClient
       .from("domains")
       .select("id")
       .eq("organization_id", tenantId)
@@ -201,7 +201,7 @@ export async function deleteDomain(params: {
       .maybeSingle();
 
     if (nextDomain) {
-      const { error: promoteError } = await supabaseAdmin
+      const { error: promoteError } = await dbClient
         .from("domains")
         .update({ is_primary: true, updated_at: nowIso() })
         .eq("id", nextDomain.id)
@@ -219,7 +219,7 @@ export async function listCertificates(params: {
 }): Promise<SslCertificateResponse[]> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssl_certificates")
     .select("*")
     .eq("organization_id", tenantId)
@@ -241,7 +241,7 @@ export async function createCertificate(params: {
 
   // The domain must be one this project serves: certbot runs on the project's
   // server, and a certificate for a name nginx does not serve can never be used.
-  const { data: domainRow, error: domainError } = await supabaseAdmin
+  const { data: domainRow, error: domainError } = await dbClient
     .from("domains")
     .select("id")
     .eq("organization_id", tenantId)
@@ -253,7 +253,7 @@ export async function createCertificate(params: {
     throw new DomainsError(`Add "${domainName}" to this project's domains before requesting a certificate for it.`, "bad_request");
   }
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssl_certificates")
     .insert({
       organization_id: tenantId,
@@ -279,7 +279,7 @@ export async function deleteCertificate(params: {
   const { tenantId, projectId, certificateId } = params;
 
   await deleteOrThrow(
-    supabaseAdmin
+    dbClient
       .from("ssl_certificates")
       .delete({ count: "exact" })
       .eq("id", certificateId)

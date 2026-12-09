@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapList, paginatedQuery, deleteOrThrow } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapList, paginatedQuery, deleteOrThrow } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { sendEmailNotification } from "./email-dispatch.js";
 import { encryptJson, decryptJson } from "../../../shared/auth/crypto.js";
@@ -25,14 +25,14 @@ const MAX_IN_APP_NOTIFICATIONS = 30;
  * that was just stored. One page of ids is enough — this runs on every insert.
  */
 async function trimInAppNotifications(tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("notifications")
     .select("id")
     .eq("organization_id", tenantId)
     .order("created_at", { ascending: false })
     .range(MAX_IN_APP_NOTIFICATIONS, MAX_IN_APP_NOTIFICATIONS + 999);
   if (error || !data || data.length === 0) return;
-  await supabaseAdmin
+  await dbClient
     .from("notifications")
     .delete()
     .eq("organization_id", tenantId)
@@ -57,7 +57,7 @@ async function insertInAppNotification(params: {
     created_at: nowIso(),
   };
 
-  const { error } = await supabaseAdmin.from("notifications").insert({
+  const { error } = await dbClient.from("notifications").insert({
     ...basePayload,
     metadata: metadata ?? null,
   });
@@ -71,7 +71,7 @@ async function insertInAppNotification(params: {
 }
 
 export async function ensureDefaultInAppChannel(tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("notification_channels")
     .select("id")
     .eq("organization_id", tenantId)
@@ -82,7 +82,7 @@ export async function ensureDefaultInAppChannel(tenantId: string) {
 
   const id = randomUUID();
   const now = nowIso();
-  const { error: insertError } = await supabaseAdmin.from("notification_channels").insert({
+  const { error: insertError } = await dbClient.from("notification_channels").insert({
     id,
     organization_id: tenantId,
     type: IN_APP_CHANNEL_TYPE,
@@ -180,7 +180,7 @@ export async function createChannel(params: CreateChannelParams) {
     enabled: true,
     created_at: now,
   };
-  const { error } = await supabaseAdmin.from("notification_channels").insert(payload);
+  const { error } = await dbClient.from("notification_channels").insert(payload);
   throwOnError(error, NotificationsError, {
     internalMsg: "Failed to create channel",
     duplicateMsg: "A channel of this type already exists",
@@ -191,7 +191,7 @@ export async function createChannel(params: CreateChannelParams) {
 export async function listChannels(tenantId: string) {
   await ensureDefaultInAppChannel(tenantId);
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("notification_channels")
     .select("id,type,config,enabled,created_at")
     .eq("organization_id", tenantId)
@@ -207,7 +207,7 @@ export async function listChannels(tenantId: string) {
 }
 
 export async function toggleChannel(channelId: string, tenantId: string, enabled: boolean) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("notification_channels")
     .update({ enabled })
     .eq("id", channelId)
@@ -218,7 +218,7 @@ export async function toggleChannel(channelId: string, tenantId: string, enabled
 }
 
 export async function deleteChannel(channelId: string, tenantId: string) {
-  const { data: channel, error: lookupError } = await supabaseAdmin
+  const { data: channel, error: lookupError } = await dbClient
     .from("notification_channels")
     .select("id,type")
     .eq("id", channelId)
@@ -231,7 +231,7 @@ export async function deleteChannel(channelId: string, tenantId: string) {
   }
 
   await deleteOrThrow(
-    supabaseAdmin
+    dbClient
       .from("notification_channels")
       .delete({ count: "exact" })
       .eq("id", channelId)
@@ -257,7 +257,7 @@ export async function sendNotification(params: SendNotificationParams): Promise<
 
   await ensureDefaultInAppChannel(tenantId);
 
-  const { data: inAppChannel, error: inAppError } = await supabaseAdmin
+  const { data: inAppChannel, error: inAppError } = await dbClient
     .from("notification_channels")
     .select("enabled")
     .eq("organization_id", tenantId)
@@ -273,7 +273,7 @@ export async function sendNotification(params: SendNotificationParams): Promise<
   }
 
   // Fetch enabled external channels
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("notification_channels")
     .select("id,type,config,enabled")
     .eq("organization_id", tenantId)
@@ -318,7 +318,7 @@ function parseNotificationMetadata(value: unknown): NotificationMetadata | null 
 export async function listNotifications(tenantId: string, params?: { unreadOnly?: boolean; limit?: number; offset?: number }) {
   const limit = Math.min(Math.max(params?.limit ?? 30, 1), 100);
   const offset = Math.max(params?.offset ?? 0, 0);
-  let query = supabaseAdmin
+  let query = dbClient
     .from("notifications")
     .select("id,channel,title,message,read,created_at,metadata", { count: "exact" })
     .eq("organization_id", tenantId)
@@ -339,7 +339,7 @@ export async function listNotifications(tenantId: string, params?: { unreadOnly?
   return { notifications: result.data, total: result.total };
 }
 export async function markNotificationRead(notificationId: string, tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("notifications")
     .update({ read: true })
     .eq("id", notificationId)
@@ -354,7 +354,7 @@ export async function markNotificationRead(notificationId: string, tenantId: str
  * Returns the number of notifications that were updated.
  */
 export async function markAllNotificationsRead(tenantId: string): Promise<{ updated: number }> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("notifications")
     .update({ read: true })
     .eq("organization_id", tenantId)

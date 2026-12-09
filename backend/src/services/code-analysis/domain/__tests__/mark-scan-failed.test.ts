@@ -26,8 +26,8 @@ function chain(label: string, result: unknown): Record<string, unknown> {
   return c;
 }
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => ({
       select: () => chain(`${table}.select`, { data: { summary: {} }, error: null }),
       update: () => chain(`${table}.update`, { data: stillRunning ? { id: "scan-1" } : null, error: null }),

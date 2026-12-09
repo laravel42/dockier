@@ -4,7 +4,7 @@ import type { ConnectionLike } from "../providers/provider-client.js";
 import { generateCodeFix } from "./ai-fix.js";
 import { commitFixToBranch, deleteFixBranch } from "./fix-branch.js";
 import { isSecretFilePath } from "./secret-files.js";
-import { DomainError } from "../../../../shared/supabase/errors.js";
+import { DomainError } from "../../../../shared/database/errors.js";
 import { env } from "../../../../shared/config.js";
 import { guardedFetch } from "../../../../shared/http/guarded-fetch.js";
 

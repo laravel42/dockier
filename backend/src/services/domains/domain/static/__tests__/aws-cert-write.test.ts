@@ -72,8 +72,8 @@ function chainable(resolve: () => QueryResult): Record<string, unknown> {
   return chain;
 }
 
-vi.mock("../../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       select: () => chainable(() => selectResults.shift() ?? { data: null, error: null }),
       insert: () => chainable(() => insertResults.shift() ?? { data: null, error: null }),

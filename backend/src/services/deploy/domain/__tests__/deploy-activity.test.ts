@@ -23,8 +23,8 @@ vi.mock("../../../../shared/events.js", () => ({ emit: vi.fn() }));
 
 /** The deployment row the helpers read the project from. */
 const row = vi.hoisted(() => ({ data: { project_id: "proj-1" } as { project_id: string | null } | null }));
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => {
       const chain = { select: () => chain, eq: () => chain, maybeSingle: async () => ({ data: row.data, error: null }) };
       return chain;

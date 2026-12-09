@@ -16,8 +16,8 @@ vi.mock("../../../shared/config.js", () => ({
 }));
 
 let deploymentRows: Array<{ id: string }> = [];
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => {
       const chain: Record<string, unknown> = {};
       for (const method of ["select", "eq", "neq"]) chain[method] = () => chain;

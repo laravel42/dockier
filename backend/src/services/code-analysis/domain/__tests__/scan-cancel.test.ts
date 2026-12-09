@@ -43,8 +43,8 @@ function chain(op: Op): Record<string, unknown> {
   return c;
 }
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => ({
       select: () => chain({ table, op: "select", filters: [] }),
       update: (payload: Record<string, unknown>) => chain({ table, op: "update", payload, filters: [] }),

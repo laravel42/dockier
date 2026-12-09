@@ -16,7 +16,7 @@
 
 import { logger } from "../../../shared/logger.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { listDomains, listCertificates } from "./domains.js";
 import type { SslCertificateRow } from "../schemas.js";
@@ -101,7 +101,7 @@ async function updateCertificateStatus(
     }
   }
 
-  await supabaseAdmin
+  await dbClient
     .from("ssl_certificates")
     .update(updates)
     .eq("id", certId);

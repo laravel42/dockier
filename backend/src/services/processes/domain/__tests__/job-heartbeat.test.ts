@@ -18,8 +18,8 @@ vi.mock("../../../../shared/service-clients/heartbeats.js", () => ({
 }));
 const saved = vi.hoisted(() => ({ updates: [] as Array<Record<string, unknown>> }));
 const owner = vi.hoisted(() => ({ row: null as unknown, list: [] as unknown[], filters: [] as string[] }));
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       select: () => {
         const chain: Record<string, unknown> = {

@@ -1,6 +1,6 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, unwrapList, deleteOrThrow, selectAllRows } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, unwrapList, deleteOrThrow, selectAllRows } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { emit } from "../../../shared/events.js";
 import { logger } from "../../../shared/logger.js";
@@ -21,7 +21,7 @@ export async function createHeartbeat(params: {
 }): Promise<HeartbeatResponse> {
   const { tenantId, projectId, name, frequency, gracePeriod } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("heartbeats")
     .insert({
       organization_id: tenantId,
@@ -45,7 +45,7 @@ export async function listHeartbeats(params: {
 }): Promise<{ heartbeats: HeartbeatResponse[] }> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("heartbeats")
     .select("*")
     .eq("organization_id", tenantId)
@@ -67,7 +67,7 @@ export async function deleteHeartbeat(params: {
   const { tenantId, projectId, heartbeatId } = params;
 
   await deleteOrThrow(
-    supabaseAdmin
+    dbClient
       .from("heartbeats")
       .delete({ count: "exact" })
       .eq("organization_id", tenantId)
@@ -83,7 +83,7 @@ export async function deleteHeartbeat(params: {
  * at `healthy` ones. Used when the job behind it is paused on purpose.
  */
 export async function setHeartbeatWaiting(params: { tenantId: string; heartbeatId: string }): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("heartbeats")
     .update({ status: "waiting", updated_at: nowIso() })
     .eq("organization_id", params.tenantId)
@@ -96,7 +96,7 @@ export async function setHeartbeatWaiting(params: { tenantId: string; heartbeatI
  * No authentication required (used by external cron jobs).
  */
 export async function pingHeartbeat(heartbeatId: string): Promise<void> {
-  const { data: current, error: fetchError } = await supabaseAdmin
+  const { data: current, error: fetchError } = await dbClient
     .from("heartbeats")
     .select("status, organization_id, project_id, name")
     .eq("id", heartbeatId)
@@ -104,7 +104,7 @@ export async function pingHeartbeat(heartbeatId: string): Promise<void> {
 
   const heartbeat = unwrapQuery(current, fetchError, HeartbeatsError, { notFoundMsg: "Heartbeat not found" });
 
-  const { error: updateError } = await supabaseAdmin
+  const { error: updateError } = await dbClient
     .from("heartbeats")
     .update({
       status: "healthy",
@@ -172,7 +172,7 @@ export function missedAt(row: Pick<SweepRow, "frequency" | "grace_period" | "las
  */
 export async function markMissedHeartbeats(now = Date.now()): Promise<number> {
   const { data, error } = await selectAllRows<SweepRow>(() =>
-    supabaseAdmin
+    dbClient
       .from("heartbeats")
       .select("id, organization_id, project_id, name, frequency, grace_period, last_pinged_at")
       .eq("status", "healthy")
@@ -185,7 +185,7 @@ export async function markMissedHeartbeats(now = Date.now()): Promise<number> {
     const deadline = missedAt(row);
     if (deadline === null || now <= deadline) continue;
 
-    const { data: updated, error: updateError } = await supabaseAdmin
+    const { data: updated, error: updateError } = await dbClient
       .from("heartbeats")
       .update({ status: "missed", updated_at: nowIso() })
       .eq("id", row.id)

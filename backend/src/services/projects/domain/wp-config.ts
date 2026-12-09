@@ -4,11 +4,11 @@
  * Same encryption pattern as project env files — AES-256-GCM via shared/crypto.
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { encrypt, decrypt } from "../../../shared/auth/crypto.js";
 import { randomBytes } from "node:crypto";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, throwOnMutationError } from "../../../shared/supabase/query.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, throwOnMutationError } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 
 export const WpConfigError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal">("WpConfigError");
@@ -136,7 +136,7 @@ export async function getMaskedWpConfig(params: {
 }): Promise<{ content: string; exists: boolean }> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("project_wp_configs")
     .select("encrypted_content, iv, auth_tag")
     .eq("organization_id", tenantId)
@@ -201,7 +201,7 @@ export async function revealWpConfig(params: {
 }): Promise<{ content: string; exists: boolean }> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("project_wp_configs")
     .select("encrypted_content, iv, auth_tag")
     .eq("organization_id", tenantId)
@@ -236,7 +236,7 @@ export async function saveWpConfig(params: {
 
   const { encrypted, iv, authTag } = encrypt(content);
 
-  const { data: existing } = await supabaseAdmin
+  const { data: existing } = await dbClient
     .from("project_wp_configs")
     .select("id")
     .eq("organization_id", tenantId)
@@ -244,7 +244,7 @@ export async function saveWpConfig(params: {
     .maybeSingle();
 
   if (existing) {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from("project_wp_configs")
       .update({
         encrypted_content: encrypted,
@@ -255,7 +255,7 @@ export async function saveWpConfig(params: {
       .eq("id", existing.id);
     throwOnMutationError(error, WpConfigError, { internalMsg: "Failed to save WordPress configuration" });
   } else {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from("project_wp_configs")
       .insert({
         organization_id: tenantId,

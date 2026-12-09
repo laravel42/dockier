@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { encryptJson, readEncryptedOr } from "../../../shared/auth/crypto.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/supabase/query.js";
-import type { Database } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/database/query.js";
+import type { Database } from "../../../shared/database/types.js";
 import { nowIso } from "../../../shared/utils/time.js";
 
 export const GitIntegrationError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "conflict" | "internal" | "precondition_failed">("GitIntegrationError");
@@ -31,7 +31,7 @@ export interface ConnectionRow {
 
 /** The stored row, token still encrypted. */
 async function fetchConnectionRow(connectionId: string): Promise<ConnectionRow> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("git_connections")
     .select("id,organization_id,provider,personal_token,personal_token_encrypted,label,repo_url,endpoint,created_at")
     .eq("id", connectionId)
@@ -91,7 +91,7 @@ export async function createConnection(params: CreateConnectionParams) {
   const { tenantId, provider, personalToken, label, repoUrl, endpoint } = params;
 
   // Check for duplicate
-  const { data: existing, error: checkError } = await supabaseAdmin
+  const { data: existing, error: checkError } = await dbClient
     .from("git_connections")
     .select("id")
     .eq("organization_id", tenantId)
@@ -115,7 +115,7 @@ export async function createConnection(params: CreateConnectionParams) {
     endpoint,
     created_at: now,
   };
-  const { error } = await supabaseAdmin.from("git_connections").insert(payload);
+  const { error } = await dbClient.from("git_connections").insert(payload);
   throwOnError(error, GitIntegrationError, {
     internalMsg: "Failed to create connection",
     duplicateMsg: `A ${provider} connection with label "${label}" already exists`,
@@ -132,7 +132,7 @@ export async function createConnection(params: CreateConnectionParams) {
 }
 
 export async function listConnections(tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("git_connections")
     .select("id,provider,label,repo_url,endpoint,created_at")
     .eq("organization_id", tenantId)
@@ -150,7 +150,7 @@ export async function listConnections(tenantId: string) {
 
 export async function deleteConnection(connectionId: string, tenantId: string) {
   const conn = await getConnectionRowForTenant(connectionId, tenantId);
-  const { error } = await supabaseAdmin.from("git_connections").delete().eq("id", conn.id).eq("organization_id", tenantId);
+  const { error } = await dbClient.from("git_connections").delete().eq("id", conn.id).eq("organization_id", tenantId);
   throwOnError(error, GitIntegrationError, { internalMsg: "Failed to delete connection" });
 }
 
@@ -172,7 +172,7 @@ export async function updateConnection(params: UpdateConnectionParams) {
     updates.personal_token = "";
   }
 
-  const { error } = await supabaseAdmin.from("git_connections").update(updates).eq("id", connectionId).eq("organization_id", tenantId);
+  const { error } = await dbClient.from("git_connections").update(updates).eq("id", connectionId).eq("organization_id", tenantId);
   throwOnError(error, GitIntegrationError, {
     internalMsg: "Failed to update connection",
     duplicateMsg: `A ${conn.provider} connection with label "${label}" already exists`,

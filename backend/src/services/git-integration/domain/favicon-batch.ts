@@ -16,8 +16,8 @@
  * A page of cold projects therefore fills in over a few visits instead of
  * timing out, and the HTTP cost stays at one request either way.
  */
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import type { Json } from "../../../shared/database/types.js";
 import {
   parseJsonField,
   readAnalysisCacheForRepos,
@@ -76,7 +76,7 @@ async function latestDeployIdsFor(
   tenantId: string,
   repoKeys: string[],
 ): Promise<Map<string, string>> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("deployments")
     .select("id, repo, branch")
     .eq("organization_id", tenantId)

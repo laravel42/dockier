@@ -7,7 +7,7 @@
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { fetchWithTimeout, type FetchWithTimeoutInit } from "./fetch.js";
-import { createDomainErrorClass } from "../supabase/errors.js";
+import { createDomainErrorClass } from "../database/errors.js";
 
 const UnsafeEndpointError = createDomainErrorClass<"bad_request">("UnsafeEndpointError");
 

@@ -13,7 +13,7 @@ import {
   unwrapList,
   assertFound,
   assertOwnership,
-} from "../supabase/query.js";
+} from "../database/query.js";
 
 // Simple error class for testing
 class TestError extends Error {

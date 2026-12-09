@@ -7,12 +7,12 @@
  * (`workspace_id` lives on `projects` only — everything else inherits it through
  * `project_id`).
  */
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, unwrapList } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, unwrapList } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { MemoryCache } from "../../../shared/cache/memory-cache.js";
-import type { TableRow } from "../../../shared/supabase/types.js";
+import type { TableRow } from "../../../shared/database/types.js";
 
 export const WorkspacesError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "conflict" | "internal">("WorkspacesError");
 export type WorkspacesError = InstanceType<typeof WorkspacesError>;
@@ -76,7 +76,7 @@ function slugify(name: string): string {
 }
 
 export async function listWorkspaces(tenantId: string): Promise<WorkspaceResponse[]> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("workspaces")
     .select(COLUMNS)
     .eq("organization_id", tenantId)
@@ -96,7 +96,7 @@ export async function createWorkspace(params: {
   const slug = slugify(name);
   if (!slug) throw new WorkspacesError("Workspace name must contain a letter or a number", "bad_request");
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("workspaces")
     .insert({ organization_id: tenantId, name, slug, created_by: userId })
     .select(COLUMNS)
@@ -120,7 +120,7 @@ export async function renameWorkspace(params: {
   const slug = slugify(name);
   if (!slug) throw new WorkspacesError("Workspace name must contain a letter or a number", "bad_request");
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("workspaces")
     .update({ name, slug, updated_at: nowIso() })
     .eq("id", workspaceId)
@@ -148,7 +148,7 @@ export async function renameWorkspace(params: {
  */
 export async function deleteWorkspace(params: { tenantId: string; workspaceId: string }): Promise<void> {
   const { tenantId, workspaceId } = params;
-  const { data: existing, error: findError } = await supabaseAdmin
+  const { data: existing, error: findError } = await dbClient
     .from("workspaces")
     .select("id,is_default")
     .eq("id", workspaceId)
@@ -160,7 +160,7 @@ export async function deleteWorkspace(params: { tenantId: string; workspaceId: s
     throw new WorkspacesError("The default workspace cannot be deleted", "bad_request");
   }
 
-  const { count, error: countError } = await supabaseAdmin
+  const { count, error: countError } = await dbClient
     .from("projects")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", tenantId)
@@ -173,7 +173,7 @@ export async function deleteWorkspace(params: { tenantId: string; workspaceId: s
     );
   }
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("workspaces")
     .delete()
     .eq("id", workspaceId)
@@ -187,7 +187,7 @@ export async function deleteWorkspace(params: { tenantId: string; workspaceId: s
  * every organization has somewhere to put a project from its first request.
  */
 export async function createDefaultWorkspace(tenantId: string, userId: string): Promise<string> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("workspaces")
     .insert({ organization_id: tenantId, name: "Default", slug: "default", is_default: true, created_by: userId })
     .select("id")
@@ -201,7 +201,7 @@ export async function createDefaultWorkspace(tenantId: string, userId: string): 
 export async function getDefaultWorkspaceId(tenantId: string): Promise<string | null> {
   const cached = workspaceCache.get(orgKey(tenantId));
   if (cached) return cached;
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("workspaces")
     .select("id")
     .eq("organization_id", tenantId)
@@ -226,7 +226,7 @@ export async function assertWorkspaceInTenant(workspaceId: string, tenantId: str
     if (cached !== tenantId) throw new WorkspacesError("Workspace not found", "forbidden");
     return;
   }
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("workspaces")
     .select("organization_id")
     .eq("id", workspaceId)

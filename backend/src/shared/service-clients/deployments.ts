@@ -10,7 +10,7 @@
  * schema or access pattern changes, only this file needs updating.
  */
 
-import { supabaseAdmin } from "../supabase/client.js";
+import { dbClient } from "../database/client.js";
 import type { InfraMetadata } from "../../services/deploy/types.js";
 import { parseInfra } from "../../services/deploy/types.js";
 import { logger } from "../logger.js";
@@ -67,7 +67,7 @@ export async function lookupActiveDeployment(
   projectId: string,
   tenantId: string,
 ): Promise<ActiveDeploymentLookup> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("deployments")
     .select("id, provider_id, deploy_strategy, app_url, docker_image, repo, infra")
     .eq("project_id", projectId)

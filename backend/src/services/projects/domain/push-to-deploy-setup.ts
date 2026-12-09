@@ -20,7 +20,7 @@ import {
   readStoredDeployHook,
 } from "../../deploy/domain/deploy-hook.js";
 import { registerPushWebhook, unregisterPushWebhook } from "../../git-integration/domain/push-webhooks.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { getProject, updateProject } from "./projects.js";
 
 export type RegistrationStatus = "registered" | "manual" | "unsupported" | "failed";
@@ -61,7 +61,7 @@ function buildHookUrl(projectId: string, token: string | null): string {
 
 /** Whether the project has a deployment to copy a configuration from. */
 async function hasPreviousDeployment(projectId: string, tenantId: string): Promise<boolean> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("deployments")
     .select("id")
     .eq("project_id", projectId)

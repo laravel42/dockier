@@ -16,8 +16,8 @@ vi.mock("../../../shared/config.js", () => ({ env: createTestEnv() }));
 // Capture project infra_state writes. `.eq()` is chainable AND awaitable.
 const infraStateUpdates: Array<{ table: string; payload: Record<string, unknown> }> = [];
 const infraStateFilters: Array<[string, unknown]> = [];
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => ({
       update: (payload: Record<string, unknown>) => {
         infraStateUpdates.push({ table, payload });

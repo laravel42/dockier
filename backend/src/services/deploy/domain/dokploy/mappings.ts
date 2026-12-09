@@ -7,9 +7,9 @@
  * All "getOrCreate" functions are concurrency-safe via INSERT ON CONFLICT.
  */
 
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery } from "../../../../shared/supabase/query.js";
+import { dbClient } from "../../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery } from "../../../../shared/database/query.js";
 import { nowIso } from "../../../../shared/utils/time.js";
 import { encryptJson, decryptJson } from "../../../../shared/auth/crypto.js";
 import { logger } from "../../../../shared/logger.js";
@@ -135,7 +135,7 @@ export type DokployResource =
  * Get existing Dokploy project mapping for an organization.
  */
 export async function getTenantProject(organizationId: string): Promise<TenantProjectMapping | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_tenant_projects")
     .select("*")
     .eq("organization_id", organizationId)
@@ -161,7 +161,7 @@ export async function createTenantProject(params: {
   dokployProjectId: string;
   dokployEnvironmentId: string;
 }): Promise<TenantProjectMapping> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_tenant_projects")
     .upsert(
       {
@@ -194,7 +194,7 @@ export async function createTenantProject(params: {
  * or re-adopt cleanly instead of trusting a dangling reference.
  */
 export async function deleteTenantProject(organizationId: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("dokploy_tenant_projects")
     .delete()
     .eq("organization_id", organizationId);
@@ -208,7 +208,7 @@ export async function deleteTenantProject(organizationId: string): Promise<void>
  * Get existing Dokploy server mapping for a project.
  */
 export async function getServer(projectId: string): Promise<ServerMapping | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_servers")
     .select("*")
     .eq("project_id", projectId)
@@ -283,7 +283,7 @@ export async function upsertServer(params: {
     ...(params.sshPrivateKey ? { ssh_private_key_encrypted: encryptJson(params.sshPrivateKey) } : {}),
   };
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_servers")
     .upsert(row_, { onConflict: "project_id" })
     .select("*")
@@ -310,7 +310,7 @@ export async function upsertServer(params: {
  * Update server status (e.g., provisioning → ready → error).
  */
 export async function updateServerStatus(projectId: string, status: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("dokploy_servers")
     .update({ server_status: status, updated_at: nowIso() })
     .eq("project_id", projectId);
@@ -322,7 +322,7 @@ export async function updateServerStatus(projectId: string, status: string): Pro
  * Delete the server mapping row for a project (used during teardown).
  */
 export async function deleteServerMapping(projectId: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("dokploy_servers")
     .delete()
     .eq("project_id", projectId);
@@ -336,7 +336,7 @@ export async function deleteServerMapping(projectId: string): Promise<void> {
  * Get existing Dokploy application mapping for a project.
  */
 export async function getApplication(projectId: string): Promise<ApplicationMapping | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_applications")
     .select("*")
     .eq("project_id", projectId)
@@ -376,7 +376,7 @@ export async function upsertApplication(params: {
    */
   containerPort?: number;
 }): Promise<ApplicationMapping> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_applications")
     .upsert(
       {
@@ -412,7 +412,7 @@ export async function upsertApplication(params: {
  * Delete the application mapping row for a project (used during teardown).
  */
 export async function deleteApplicationMapping(projectId: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("dokploy_applications")
     .delete()
     .eq("project_id", projectId);
@@ -438,7 +438,7 @@ function rowToComposeMapping(data: Record<string, unknown>): ComposeMapping {
 
 /** Get the Dokploy compose mapping for a project, if it has one. */
 export async function getCompose(projectId: string): Promise<ComposeMapping | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_composes")
     .select("*")
     .eq("project_id", projectId)
@@ -468,7 +468,7 @@ export async function upsertCompose(params: {
   entryPort?: number;
   serviceNames?: string[];
 }): Promise<ComposeMapping> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_composes")
     .upsert(
       {
@@ -495,7 +495,7 @@ export async function upsertCompose(params: {
 
 /** Delete the compose mapping row for a project (used during teardown). */
 export async function deleteComposeMapping(projectId: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("dokploy_composes")
     .delete()
     .eq("project_id", projectId);
@@ -542,7 +542,7 @@ function rowToDatabaseMapping(data: Record<string, unknown>): DatabaseMapping {
  * "cache"). A project may have several rows, one per service type.
  */
 export async function getDatabase(projectId: string, serviceType: string): Promise<DatabaseMapping | null> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_databases")
     .select("*")
     .eq("project_id", projectId)
@@ -567,7 +567,7 @@ export async function upsertDatabase(params: {
   dbName?: string | null;
   dbUser?: string | null;
 }): Promise<DatabaseMapping> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_databases")
     .upsert(
       {
@@ -598,7 +598,7 @@ export async function upsertDatabase(params: {
  * still hosts services, so every provisioned database must be deleted first.
  */
 export async function listDatabases(projectId: string): Promise<DatabaseMapping[]> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("dokploy_databases")
     .select("*")
     .eq("project_id", projectId);
@@ -611,7 +611,7 @@ export async function listDatabases(projectId: string): Promise<DatabaseMapping[
  * Delete all database mapping rows for a project (used during teardown).
  */
 export async function deleteDatabaseMappings(projectId: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("dokploy_databases")
     .delete()
     .eq("project_id", projectId);
@@ -626,7 +626,7 @@ export async function deleteDatabaseMappings(projectId: string): Promise<void> {
  * deleteDatabaseMappings, which clears every row for the project).
  */
 export async function deleteDatabaseMapping(projectId: string, serviceType: string): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("dokploy_databases")
     .delete()
     .eq("project_id", projectId)

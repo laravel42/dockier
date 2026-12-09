@@ -24,7 +24,7 @@ vi.mock("../../../../shared/logger.js", () => ({
 
 // The runner reaches the database only through scan-cancel's error type here;
 // nothing in these tests may touch Supabase, and importing it needs live config.
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: {} }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: {} }));
 
 const deleteSonarProject = vi.fn(async (_key: string) => {});
 vi.mock("../sonarqube.js", () => ({

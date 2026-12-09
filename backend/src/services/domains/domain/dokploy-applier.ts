@@ -23,7 +23,7 @@
 import { logger } from "../../../shared/logger.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { nowIso } from "../../../shared/utils/time.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { createDokployClient } from "../../deploy/domain/dokploy/client.js";
 import { getApplication, getProjectResource } from "../../deploy/domain/dokploy/mappings.js";
 import type { DokployDomain } from "../../deploy/domain/dokploy/types.js";
@@ -269,7 +269,7 @@ export async function applyDomainConfigDokploy(params: {
 async function markLetsEncryptActive(tenantId: string, projectId: string, hosts: Set<string>): Promise<void> {
   if (hosts.size === 0) return;
   try {
-    const { data } = await supabaseAdmin
+    const { data } = await dbClient
       .from("ssl_certificates")
       .select("id, domain_name, type, status")
       .eq("organization_id", tenantId)
@@ -282,7 +282,7 @@ async function markLetsEncryptActive(tenantId: string, projectId: string, hosts:
       const issuedAt = nowIso();
       const expiry = new Date();
       expiry.setDate(expiry.getDate() + 90); // LE certs last 90 days
-      await supabaseAdmin
+      await dbClient
         .from("ssl_certificates")
         .update({ status: "active", issued_at: issuedAt, expires_at: expiry.toISOString(), updated_at: issuedAt })
         .eq("id", row.id as string);

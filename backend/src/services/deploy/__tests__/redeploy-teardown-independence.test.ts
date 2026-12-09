@@ -16,8 +16,8 @@ const TENANT = "a1b2c3d4-1234-4abc-8def-111111111111";
 // rollback also does .from("deployments").update().eq() for the commit pin.
 let sourceRow: Record<string, unknown> | null = null;
 const updateSpy = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       select: () => ({ eq: () => ({ single: () => Promise.resolve({ data: sourceRow, error: null }) }) }),
       update: (payload: Record<string, unknown>) => {

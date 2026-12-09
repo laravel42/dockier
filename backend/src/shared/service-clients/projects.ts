@@ -6,7 +6,7 @@
  * without depending directly on the projects domain module.
  */
 
-import { supabaseAdmin } from "../supabase/client.js";
+import { dbClient } from "../database/client.js";
 import { logger } from "../logger.js";
 
 export interface ProjectDeployConfig {
@@ -33,7 +33,7 @@ export async function getProjectDeployConfig(projectId: string, tenantId: string
   // The tenant is part of the lookup, not a courtesy: a caller that forgot to validate
   // a body-supplied projectId must find nothing rather than another tenant's settings.
   if (!projectId || !tenantId) return null;
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("projects")
     .select("settings, platform")
     .eq("id", projectId)

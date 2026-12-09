@@ -1,6 +1,6 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, throwOnMutationError } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, throwOnMutationError } from "../../../shared/database/query.js";
 import { invalidatePermissionCache } from "../../../shared/permissions/authorization.js";
 import { seedDefaultRoles } from "../../roles/seed.js";
 import { createDefaultWorkspace } from "../../projects/domain/workspaces.js";
@@ -27,7 +27,7 @@ export async function createTenant(params: CreateTenantParams): Promise<CreateTe
   const { name, userId, email } = params;
   const slug = `${slugifyTenant(name) || "workspace"}-${userId.slice(0, 6)}`;
 
-  const { data: org, error: orgError } = await supabaseAdmin
+  const { data: org, error: orgError } = await dbClient
     .from("organizations")
     .insert({ name, slug, created_by: userId })
     .select("id,slug")
@@ -39,7 +39,7 @@ export async function createTenant(params: CreateTenantParams): Promise<CreateTe
   // project goes when the client sends no X-Workspace-Id.
   await createDefaultWorkspace(org.id, userId);
 
-  const { error: membershipError } = await supabaseAdmin.from("organization_memberships").insert({
+  const { error: membershipError } = await dbClient.from("organization_memberships").insert({
     organization_id: org.id,
     user_id: userId,
     role_id: adminRoleId,
@@ -73,7 +73,7 @@ export interface SwitchTenantParams {
 export async function switchTenant(params: SwitchTenantParams): Promise<{ token: string; userId: string; tenantId: string }> {
   const { tenantId, userId, email } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("organization_memberships")
     .select("status")
     .eq("organization_id", tenantId)
@@ -107,7 +107,7 @@ export async function transferOwnership(params: TransferOwnershipParams): Promis
   }
 
   // Verify target is an active member
-  const { data: targetMembership, error: membershipError } = await supabaseAdmin
+  const { data: targetMembership, error: membershipError } = await dbClient
     .from("organization_memberships")
     .select("id, status")
     .eq("organization_id", tenantId)
@@ -118,7 +118,7 @@ export async function transferOwnership(params: TransferOwnershipParams): Promis
   if (targetMembership.status !== "active") throw new TenantError("Target member is not active", "bad_request");
 
   // Atomic ownership transfer via RPC
-  const transferOwnershipRpc = supabaseAdmin.rpc as unknown as (
+  const transferOwnershipRpc = dbClient.rpc as unknown as (
     fn: string,
     args: Record<string, unknown>,
   ) => Promise<{ error: unknown }>;

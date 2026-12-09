@@ -26,8 +26,8 @@ let jobRow: ScheduledJobRow | null = null;
 // Captures status updates written back to the DB.
 const statusUpdates: Array<{ payload: Record<string, unknown> }> = [];
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => {
       if (table !== "scheduled_jobs") throw new Error(`unexpected table ${table}`);
       return {

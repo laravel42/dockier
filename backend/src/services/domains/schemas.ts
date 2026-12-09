@@ -187,7 +187,7 @@ export const dnsInstructionsResponseSchema = z.object({
 
 // ─── DB Row Types ───
 
-import type { TableRow } from "../../shared/supabase/types.js";
+import type { TableRow } from "../../shared/database/types.js";
 
 export type DomainRow = TableRow<"domains">;
 

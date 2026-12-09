@@ -1,5 +1,5 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { throwOnError, unwrapList, assertOwnership } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { throwOnError, unwrapList, assertOwnership } from "../../../shared/database/query.js";
 import { findingProvider, isSensitiveDataFinding, type FindingProvider } from "./finding-filters.js";
 import { pageSlicesForSeverityOrder } from "./finding-order.js";
 import { rowToFinding } from "./mappers.js";
@@ -78,7 +78,7 @@ async function tallyActionableFindings(scanIds: string[]): Promise<Map<string, S
   const result = new Map<string, ScanFindingTally>();
   if (scanIds.length === 0) return result;
 
-  const { data, error } = await supabaseAdmin.rpc("actionable_finding_counts", { p_scan_ids: scanIds });
+  const { data, error } = await dbClient.rpc("actionable_finding_counts", { p_scan_ids: scanIds });
   const rows = unwrapList(data, error, CodeAnalysisError, { internalMsg: "Failed to count findings" });
   for (const row of rows) {
     const counts = emptyCounts();
@@ -122,7 +122,7 @@ export async function getSecurityFindingCountsForScans(
  * re-scanned finding counted once.
  */
 export async function getOpenFindingsTotal(tenantId: string): Promise<number> {
-  const { data, error } = await supabaseAdmin.rpc("open_findings_total", { p_organization_id: tenantId });
+  const { data, error } = await dbClient.rpc("open_findings_total", { p_organization_id: tenantId });
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to count open findings" });
   return Number(data ?? 0);
 }
@@ -165,7 +165,7 @@ export interface FindingWithScanContext {
 }
 
 export async function getFindingById(findingId: string, tenantId: string): Promise<FindingWithScanContext> {
-  const { data: findingRow, error: findingError } = await supabaseAdmin
+  const { data: findingRow, error: findingError } = await dbClient
     .from("findings")
     .select("id,scan_id,rule_id,severity,message,file_path,start_line,end_line,snippet,organization_id")
     .eq("id", findingId)
@@ -174,7 +174,7 @@ export async function getFindingById(findingId: string, tenantId: string): Promi
   if (!findingRow) throw new CodeAnalysisError("Finding not found", "not_found");
   assertOwnership(findingRow, tenantId, CodeAnalysisError, "Not your finding");
 
-  const { data: scanRow, error: scanError } = await supabaseAdmin
+  const { data: scanRow, error: scanError } = await dbClient
     .from("scans")
     .select("connection_id,repo,branch,organization_id")
     .eq("id", findingRow.scan_id)
@@ -215,7 +215,7 @@ export async function listFindings(params: ListFindingsParams): Promise<ListFind
   );
   const offset = Math.max(rawOffset ?? 0, 0);
 
-  const { data: scan, error: scanError } = await supabaseAdmin
+  const { data: scan, error: scanError } = await dbClient
     .from("scans")
     .select("organization_id")
     .eq("id", scanId)
@@ -250,7 +250,7 @@ export async function listFindings(params: ListFindingsParams): Promise<ListFind
 
   const listQuery = (severityFilter?: string) =>
     applyListFilters(
-      supabaseAdmin
+      dbClient
         .from("findings")
         .select(FINDING_LIST_COLUMNS)
         .order("file_path", { ascending: true })
@@ -260,7 +260,7 @@ export async function listFindings(params: ListFindingsParams): Promise<ListFind
 
   const countQuery = (severityFilter?: string) =>
     applyListFilters(
-      supabaseAdmin.from("findings").select("id", { count: "exact", head: true }),
+      dbClient.from("findings").select("id", { count: "exact", head: true }),
       severityFilter,
     );
 

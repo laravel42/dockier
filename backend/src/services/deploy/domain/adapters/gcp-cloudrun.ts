@@ -1,7 +1,7 @@
 // Fully adapted to Supabase (no ts-nocheck).
 import { join } from "node:path";
 import { extractRegionFromScript } from "../infra/gcp-helpers.js";
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
+import { dbClient } from "../../../../shared/database/client.js";
 import { toGcpServiceAccountKey } from "../../../../lib/provider-credentials.js";
 import {
   getGcpAccessToken,
@@ -26,7 +26,7 @@ import type {
 } from "./types.js";
 import { getErrMsg } from "../../../../shared/utils/error-message.js";
 
-const db = supabaseAdmin;
+const db = dbClient;
 
 /**
  * GCP Cloud Run adapter.

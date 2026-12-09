@@ -10,12 +10,12 @@
  * distribution — taking a working custom domain offline on an unrelated push.
  */
 
-import { supabaseAdmin } from "../supabase/client.js";
+import { dbClient } from "../database/client.js";
 import { logger } from "../logger.js";
 
 /** Lowercased, de-duplicated, sorted domain names configured for a project. */
 export async function listProjectDomainNames(projectId: string): Promise<string[]> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("domains")
     .select("name")
     .eq("project_id", projectId);
@@ -47,7 +47,7 @@ export async function findIssuedAcmArnForDomains(
 ): Promise<string | null> {
   if (domainNames.length === 0) return null;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssl_certificates")
     .select("domain_name, provider_ref, status")
     .eq("project_id", projectId)

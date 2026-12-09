@@ -16,7 +16,7 @@ import {
 import { PERMISSIONS } from "../../shared/permissions/constants.js";
 import { successResponseSchema } from "../../shared/schemas/responses.js";
 import { providers } from "./domain/providers/index.js";
-import { DomainError } from "../../shared/supabase/errors.js";
+import { DomainError } from "../../shared/database/errors.js";
 import {
   createPMIntegration,
   deletePMIntegration,

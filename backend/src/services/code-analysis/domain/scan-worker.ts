@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { cloneRepo } from "../../../lib/build-pipeline.js";
 import { createConsoleLogger } from "../../../lib/logging.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { getConnectionForTenant } from "../../../shared/service-clients/git-connections.js";
 import { emitScanNotification } from "./scan-events.js";
 import { type ScanFindingInput, dedupeScanFindings, toRepoRelativePath } from "./scan-analysis.js";
@@ -49,7 +49,7 @@ export async function executeScan(
   let workDir: string | undefined;
 
   try {
-    const { data: scanRow, error: scanError } = await supabaseAdmin
+    const { data: scanRow, error: scanError } = await dbClient
       .from("scans")
       .select("*")
       .eq("id", scanId)

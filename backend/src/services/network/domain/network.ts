@@ -1,6 +1,6 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, unwrapList } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, unwrapList } from "../../../shared/database/query.js";
 import type {
   SecurityRuleRow,
   SecurityRuleCredentialRow,
@@ -33,7 +33,7 @@ export async function listSecurityRules(params: {
 }): Promise<SecurityRuleResponse[]> {
   const { tenantId, projectId } = params;
 
-  const { data: rules, error } = await supabaseAdmin
+  const { data: rules, error } = await dbClient
     .from("security_rules")
     .select("*")
     .eq("organization_id", tenantId)
@@ -46,7 +46,7 @@ export async function listSecurityRules(params: {
 
   // Fetch all credentials for these rules in one query
   const ruleIds = rows.map((r) => r.id);
-  const { data: creds, error: credsError } = await supabaseAdmin
+  const { data: creds, error: credsError } = await dbClient
     .from("security_rule_credentials")
     .select("*")
     .in("security_rule_id", ruleIds)
@@ -74,7 +74,7 @@ export async function createSecurityRule(params: {
 }): Promise<SecurityRuleResponse> {
   const { tenantId, projectId, name, path, credentials } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("security_rules")
     .insert({
       organization_id: tenantId,
@@ -101,7 +101,7 @@ export async function createSecurityRule(params: {
       })),
     );
 
-    const { data: insertedCreds, error: credError } = await supabaseAdmin
+    const { data: insertedCreds, error: credError } = await dbClient
       .from("security_rule_credentials")
       .insert(inserts)
       .select();
@@ -121,7 +121,7 @@ export async function deleteSecurityRule(params: {
   const { tenantId, projectId, ruleId } = params;
 
   // Returns what was deleted, for the project's activity.
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("security_rules")
     .delete()
     .eq("id", ruleId)
@@ -144,7 +144,7 @@ export async function addSecurityRuleCredential(params: {
   const { tenantId, projectId, ruleId, username, password } = params;
 
   // Verify the rule belongs to this tenant/project
-  const { data: rule, error: ruleError } = await supabaseAdmin
+  const { data: rule, error: ruleError } = await dbClient
     .from("security_rules")
     .select("id,name")
     .eq("id", ruleId)
@@ -156,7 +156,7 @@ export async function addSecurityRuleCredential(params: {
 
   const passwordHash = await hash(password, BCRYPT_ROUNDS);
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("security_rule_credentials")
     .insert({
       security_rule_id: ruleId,
@@ -182,7 +182,7 @@ export async function deleteSecurityRuleCredential(params: {
   const { tenantId, projectId, ruleId, credentialId } = params;
 
   // Verify the rule belongs to this tenant/project
-  const { data: rule, error: ruleError } = await supabaseAdmin
+  const { data: rule, error: ruleError } = await dbClient
     .from("security_rules")
     .select("id,name")
     .eq("id", ruleId)
@@ -193,7 +193,7 @@ export async function deleteSecurityRuleCredential(params: {
   const owned = unwrapQuery(rule, ruleError, NetworkError, { notFoundMsg: "Security rule not found" });
 
   // Returns who was removed, for the project's activity.
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("security_rule_credentials")
     .delete()
     .eq("id", credentialId)
@@ -213,7 +213,7 @@ export async function listRedirectRules(params: {
 }): Promise<RedirectRuleResponse[]> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("redirect_rules")
     .select("*")
     .eq("organization_id", tenantId)
@@ -234,7 +234,7 @@ export async function createRedirectRule(params: {
 }): Promise<RedirectRuleResponse> {
   const { tenantId, projectId, fromPath, toPath, type } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("redirect_rules")
     .insert({
       organization_id: tenantId,
@@ -259,7 +259,7 @@ export async function deleteRedirectRule(params: {
   const { tenantId, projectId, ruleId } = params;
 
   // Returns what was deleted, for the project's activity.
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("redirect_rules")
     .delete()
     .eq("id", ruleId)
@@ -299,7 +299,7 @@ export async function listSecurityRulesWithSecrets(params: {
 }): Promise<SecurityRuleWithSecrets[]> {
   const { tenantId, projectId } = params;
 
-  const { data: rules, error } = await supabaseAdmin
+  const { data: rules, error } = await dbClient
     .from("security_rules")
     .select("*")
     .eq("organization_id", tenantId)
@@ -310,7 +310,7 @@ export async function listSecurityRulesWithSecrets(params: {
   if (ruleRows.length === 0) return [];
 
   const ruleIds = ruleRows.map((r) => r.id);
-  const { data: creds, error: credsError } = await supabaseAdmin
+  const { data: creds, error: credsError } = await dbClient
     .from("security_rule_credentials")
     .select("*")
     .in("security_rule_id", ruleIds)

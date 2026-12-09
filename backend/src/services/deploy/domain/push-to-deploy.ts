@@ -6,8 +6,8 @@
  * most recent successful deployment config, and enqueues a new deploy.
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { selectAllRows } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { selectAllRows } from "../../../shared/database/query.js";
 import { logger } from "../../../shared/logger.js";
 import { parseRepositoryRef } from "../../git-integration/domain/repo-ref.js";
 import type { GitPushEvent } from "./push-delivery.js";
@@ -62,7 +62,7 @@ export async function handleGitPushEvent(event: GitPushEvent): Promise<{ trigger
   // owner/repo column (written on create, backfilled) is the upgrade if the
   // projects table ever makes this read expensive.
   const { data: projects, error: projectsError } = await selectAllRows(() =>
-    supabaseAdmin
+    dbClient
       .from("projects")
       .select("id, organization_id, repository, branch, connection_id, settings")
       .eq("branch", branch)
@@ -128,7 +128,7 @@ export async function triggerDeployForProject(
 
   // Find the most recent non-destroyed deployment for this project
   // to re-use its provider, strategy, and connection config
-  const { data: lastDeploy, error: deployError } = await supabaseAdmin
+  const { data: lastDeploy, error: deployError } = await dbClient
     .from("deployments")
     .select("provider_id, git_connection_id, deploy_strategy")
     .eq("project_id", project.id)

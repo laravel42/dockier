@@ -23,8 +23,8 @@ const deploymentsChain = {
   range: (...args: unknown[]) => mockPage(...args),
 };
 
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: vi.fn(() => deploymentsChain) },
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: { from: vi.fn(() => deploymentsChain) },
 }));
 
 const mockGetCreds = vi.fn();

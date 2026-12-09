@@ -12,7 +12,7 @@ const scanRow = (id: string, status: string) => ({
 });
 
 const rpc = vi.fn();
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: { rpc: (...a: unknown[]) => rpc(...a) } }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: { rpc: (...a: unknown[]) => rpc(...a) } }));
 vi.mock("../worker.js", () => ({ enqueueScan: vi.fn() }));
 vi.mock("../scan-progress.js", () => ({ persistScanProgress: vi.fn() }));
 const reconcile = vi.fn();

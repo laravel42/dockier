@@ -25,8 +25,8 @@ let insertErrors: Array<{ message: string } | null> = [];
 let blockIf: ((row: { snippet: string }) => boolean) | null = null;
 const insertedBatches: unknown[][] = [];
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       delete: () => ({ eq: async () => ({ error: null }) }),
       insert: async (batch: Array<{ snippet: string }>) => {

@@ -31,7 +31,7 @@ const supabaseState: {
   updates: Array<Record<string, unknown>>;
 } = { membership: null, role: null, updates: [] };
 
-vi.mock("../supabase/client.js", () => {
+vi.mock("../database/client.js", () => {
   const makeChain = (table: string) => {
     const chain: Record<string, unknown> = {};
     for (const m of ["select", "eq", "in", "order", "limit"]) chain[m] = () => chain;
@@ -51,7 +51,7 @@ vi.mock("../supabase/client.js", () => {
     chain.then = undefined;
     return chain;
   };
-  return { supabaseAdmin: { from: (table: string) => makeChain(table) } };
+  return { dbClient: { from: (table: string) => makeChain(table) } };
 });
 
 const invalidatePermissionCache = vi.fn();

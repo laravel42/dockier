@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import type { ScanFindingInput } from "./scan-analysis.js";
 import { sonarExclusionGlobs } from "./scan-skip-dirs.js";
 import { logger } from "../../../shared/logger.js";
-import { DomainError } from "../../../shared/supabase/errors.js";
+import { DomainError } from "../../../shared/database/errors.js";
 import { env } from "../../../shared/config.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 

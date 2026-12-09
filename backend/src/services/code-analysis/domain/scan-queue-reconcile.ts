@@ -1,7 +1,7 @@
 import pg from "pg";
 import { getQueue, SECURITY_SCAN_QUEUE } from "../../../shared/database/queue.js";
 import { getPostgresConnectionConfig } from "../../../shared/database/postgres.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { logger } from "../../../shared/logger.js";
 import { env } from "../../../shared/config.js";
 
@@ -34,7 +34,7 @@ async function listActiveScanJobs(): Promise<ActiveJobRow[]> {
 }
 
 async function shouldCancelJob(scanId: string, startedOn: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scans")
     .select("status,updated_at")
     .eq("id", scanId)

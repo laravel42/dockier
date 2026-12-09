@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/supabase/query.js";
-import type { Database } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/database/query.js";
+import type { Database } from "../../../shared/database/types.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { rowToCustomRule } from "./mappers.js";
 import { CodeAnalysisError } from "./scans.js";
@@ -21,13 +21,13 @@ export async function listCustomRules(params: ListCustomRulesParams) {
 
 
   const [systemResult, tenantResult, overrides] = await Promise.all([
-    supabaseAdmin
+    dbClient
       .from("custom_rules")
       .select(CUSTOM_RULE_COLUMNS)
       .eq("organization_id", "")
       .eq("type", type)
       .order("rule_id", { ascending: true }),
-    supabaseAdmin
+    dbClient
       .from("custom_rules")
       .select(CUSTOM_RULE_COLUMNS)
       .eq("organization_id", tenantId)
@@ -89,7 +89,7 @@ export async function createCustomRule(params: CreateCustomRuleParams) {
     enabled: true,
     created_at: nowIso(),
   };
-  const { error } = await supabaseAdmin.from("custom_rules").insert(payload);
+  const { error } = await dbClient.from("custom_rules").insert(payload);
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to create custom rule" });
 
   return {
@@ -122,7 +122,7 @@ export interface UpdateCustomRuleParams {
 export async function updateCustomRule(params: UpdateCustomRuleParams) {
   const { ruleDbId, tenantId } = params;
 
-  const { data: existing, error: fetchError } = await supabaseAdmin
+  const { data: existing, error: fetchError } = await dbClient
     .from("custom_rules")
     .select("organization_id,type,rule_id")
     .eq("id", ruleDbId)
@@ -170,12 +170,12 @@ export async function updateCustomRule(params: UpdateCustomRuleParams) {
     return;
   }
 
-  const { error } = await supabaseAdmin.from("custom_rules").update(updates).eq("id", ruleDbId).eq("organization_id", tenantId);
+  const { error } = await dbClient.from("custom_rules").update(updates).eq("id", ruleDbId).eq("organization_id", tenantId);
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to update custom rule" });
 }
 
 export async function deleteCustomRule(ruleDbId: string, tenantId: string) {
-  const { data: existing, error: fetchError } = await supabaseAdmin
+  const { data: existing, error: fetchError } = await dbClient
     .from("custom_rules")
     .select("organization_id")
     .eq("id", ruleDbId)
@@ -184,6 +184,6 @@ export async function deleteCustomRule(ruleDbId: string, tenantId: string) {
   if (rule.organization_id === "") throw new CodeAnalysisError("Cannot delete system rules", "forbidden");
   assertOwnership(rule, tenantId, CodeAnalysisError, "Not your rule");
 
-  const { error } = await supabaseAdmin.from("custom_rules").delete().eq("id", ruleDbId).eq("organization_id", tenantId);
+  const { error } = await dbClient.from("custom_rules").delete().eq("id", ruleDbId).eq("organization_id", tenantId);
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to delete custom rule" });
 }

@@ -15,8 +15,8 @@ import { rateLimit, tenantRateLimit, emailRateLimit, clearRateLimitStore } from 
 
 // Needed only by the trustProxy suite at the bottom, which boots the real app.
 vi.mock("../../config.js", () => ({ env: createTestEnv() }));
-vi.mock("../../supabase/client.js", () => ({
-  supabaseAdmin: { from: vi.fn(), auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() } },
+vi.mock("../../database/client.js", () => ({
+  dbClient: { from: vi.fn(), auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() } },
 }));
 
 interface Doubles {

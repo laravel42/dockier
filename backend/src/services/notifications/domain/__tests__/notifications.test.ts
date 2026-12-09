@@ -15,8 +15,8 @@ function chain(result: () => unknown) {
   c.then = (resolve: (v: unknown) => void) => resolve({ data: result(), error: null });
   return c;
 }
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: vi.fn(() => chain(() => channelRows)) },
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: { from: vi.fn(() => chain(() => channelRows)) },
 }));
 
 const { createChannel, listChannels, sendNotification } = await import("../notifications.js");

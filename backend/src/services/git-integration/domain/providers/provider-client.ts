@@ -1,4 +1,4 @@
-import { createDomainErrorClass } from "../../../../shared/supabase/errors.js";
+import { createDomainErrorClass } from "../../../../shared/database/errors.js";
 import { guardedFetch } from "../../../../shared/http/guarded-fetch.js";
 
 export type GitProvider = string;

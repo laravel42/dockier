@@ -39,8 +39,8 @@ function updateChain(): Record<string, unknown> {
   return chain;
 }
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       select: () => ({ eq: () => ({ single: pendingSelect }) }),
       update: () => updateChain(),

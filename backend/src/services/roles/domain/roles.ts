@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { logger } from "../../../shared/logger.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { selectAllRows, throwOnError, unwrapList, unwrapQuery, type PostgrestError } from "../../../shared/supabase/query.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { selectAllRows, throwOnError, unwrapList, unwrapQuery, type PostgrestError } from "../../../shared/database/query.js";
 import { ASSIGNABLE_PERMISSIONS, withBaselinePermissions, type PermissionKey } from "../../../shared/permissions/constants.js";
 import { canManageRole, invalidateTenantPermissionCache, loadRolePermissions, type ResolvedAuth } from "../../../shared/permissions/authorization.js";
 import { SYSTEM_ROLE_KEYS } from "../../../shared/permissions/role-templates.js";
@@ -29,7 +29,7 @@ export interface RoleResponse {
 
 export async function listRoles(tenantId: string): Promise<{ roles: RoleResponse[] }> {
 
-  const { data: roles, error } = await supabaseAdmin
+  const { data: roles, error } = await dbClient
     .from("roles")
     .select("id,name,description,system_key,is_system,is_editable,is_deletable")
     .eq("organization_id", tenantId)
@@ -42,7 +42,7 @@ export async function listRoles(tenantId: string): Promise<{ roles: RoleResponse
   // roles × permissions passes PostgREST's 1000-row cap at ~34 full roles; past it a
   // role was listed with permissions missing. (role_id, permission_id) is the PK.
   const { data: allPerms, error: permsError } = await selectAllRows(() =>
-    supabaseAdmin
+    dbClient
       .from("role_permissions")
       .select("role_id,permission_id")
       .in("role_id", roleIds)
@@ -64,7 +64,7 @@ export async function listRoles(tenantId: string): Promise<{ roles: RoleResponse
 }
 
 export async function getRole(roleId: string, tenantId: string): Promise<RoleResponse> {
-  const { data: role, error } = await supabaseAdmin
+  const { data: role, error } = await dbClient
     .from("roles")
     .select("id,name,description,system_key,is_system,is_editable,is_deletable")
     .eq("id", roleId)
@@ -75,7 +75,7 @@ export async function getRole(roleId: string, tenantId: string): Promise<RoleRes
     internalMsg: "Failed to fetch role",
   });
 
-  const { data: perms, error: permsError } = await supabaseAdmin
+  const { data: perms, error: permsError } = await dbClient
     .from("role_permissions")
     .select("permission_id")
     .eq("role_id", found.id);
@@ -119,7 +119,7 @@ export async function createRole(params: CreateRoleParams): Promise<RoleResponse
   const effectivePermissions = withBaselinePermissions(permissions);
 
   const id = randomUUID();
-  const { error } = await supabaseAdmin.from("roles").insert({
+  const { error } = await dbClient.from("roles").insert({
     id,
     organization_id: tenantId,
     name: trimmedName,
@@ -137,10 +137,10 @@ export async function createRole(params: CreateRoleParams): Promise<RoleResponse
   // Insert permissions
   if (effectivePermissions.length > 0) {
     const permRows = effectivePermissions.map((permKey) => ({ role_id: id, permission_id: permKey }));
-    const { error: permError } = await supabaseAdmin.from("role_permissions").insert(permRows);
+    const { error: permError } = await dbClient.from("role_permissions").insert(permRows);
     if (permError) {
       // Clean up the orphaned role
-      const { error: cleanupError } = await supabaseAdmin.from("roles").delete().eq("id", id).eq("organization_id", tenantId);
+      const { error: cleanupError } = await dbClient.from("roles").delete().eq("id", id).eq("organization_id", tenantId);
       if (cleanupError) {
         logger.error({ err: cleanupError }, `Failed to clean up orphaned role ${id}`);
       }
@@ -174,7 +174,7 @@ export interface UpdateRoleParams {
 export async function updateRole(params: UpdateRoleParams): Promise<RoleResponse> {
   const { roleId, tenantId, resolvedAuth } = params;
 
-  const { data: existing, error: fetchError } = await supabaseAdmin
+  const { data: existing, error: fetchError } = await dbClient
     .from("roles")
     .select("id,organization_id,name,description,system_key,is_system,is_editable,is_deletable")
     .eq("id", roleId)
@@ -209,7 +209,7 @@ export async function updateRole(params: UpdateRoleParams): Promise<RoleResponse
   }
 
   if (Object.keys(updates).length > 0) {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from("roles")
       .update(updates)
       .eq("id", roleId)
@@ -239,7 +239,7 @@ export async function updateRole(params: UpdateRoleParams): Promise<RoleResponse
     // The generated Supabase types don't cover custom RPCs, so narrow the
     // signature rather than reaching for `any` (same pattern as
     // auth/domain/tenant.ts's transfer_ownership call).
-    const replaceRolePermissionsRpc = supabaseAdmin.rpc as unknown as (
+    const replaceRolePermissionsRpc = dbClient.rpc as unknown as (
       fn: string,
       args: Record<string, unknown>,
     ) => Promise<{ error: PostgrestError | null }>;
@@ -257,7 +257,7 @@ export async function updateRole(params: UpdateRoleParams): Promise<RoleResponse
     invalidateTenantPermissionCache(tenantId);
     finalPermissions = effectivePermissions;
   } else {
-    const { data: perms, error: permsError } = await supabaseAdmin
+    const { data: perms, error: permsError } = await dbClient
       .from("role_permissions")
       .select("permission_id")
       .eq("role_id", roleId);
@@ -280,7 +280,7 @@ export async function updateRole(params: UpdateRoleParams): Promise<RoleResponse
 }
 
 export async function deleteRole(roleId: string, tenantId: string, resolvedAuth: ResolvedAuth) {
-  const { data: existing, error: fetchError } = await supabaseAdmin
+  const { data: existing, error: fetchError } = await dbClient
     .from("roles")
     .select("id,organization_id,system_key,is_deletable")
     .eq("id", roleId)
@@ -301,7 +301,7 @@ export async function deleteRole(roleId: string, tenantId: string, resolvedAuth:
   }
 
   // Check if any memberships still use this role
-  const { count, error: countError } = await supabaseAdmin
+  const { count, error: countError } = await dbClient
     .from("organization_memberships")
     .select("id", { count: "exact", head: true })
     .eq("role_id", roleId)
@@ -312,7 +312,7 @@ export async function deleteRole(roleId: string, tenantId: string, resolvedAuth:
   }
 
   // role_permissions rows cascade; no membership points at it (checked above)
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("roles")
     .delete()
     .eq("id", roleId)

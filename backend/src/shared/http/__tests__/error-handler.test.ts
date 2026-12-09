@@ -13,7 +13,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import Fastify, { type FastifyInstance, type FastifyError } from "fastify";
 import sensible from "@fastify/sensible";
 import { registerDomainErrorHandler } from "../error-handler.js";
-import { DomainError, type BaseDomainErrorCode } from "../../supabase/errors.js";
+import { DomainError, type BaseDomainErrorCode } from "../../database/errors.js";
 
 const MAPPED_CODES: Array<[BaseDomainErrorCode, number]> = [
   ["not_found", 404],

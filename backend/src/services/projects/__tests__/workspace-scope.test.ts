@@ -10,8 +10,8 @@ import { createTestEnv, TEST_TENANT_ID } from "../../../shared/__tests__/test-he
 
 vi.mock("../../../shared/config.js", () => ({ env: createTestEnv() }));
 const mockFrom = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: (...a: unknown[]) => mockFrom(...a) },
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: { from: (...a: unknown[]) => mockFrom(...a) },
 }));
 
 const WS_MINE = "11111111-1111-4111-8111-111111111111";

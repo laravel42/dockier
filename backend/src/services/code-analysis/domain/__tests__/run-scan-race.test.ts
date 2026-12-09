@@ -43,8 +43,8 @@ function chainable(resolve: (single: boolean) => QueryResult): Record<string, un
   return chain;
 }
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({
       select: () => chainable((single) => (single ? selectResult : siblingsResult)),
       update: () => chainable(() => updateResult),

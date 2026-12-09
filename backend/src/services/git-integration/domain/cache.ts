@@ -6,10 +6,10 @@
  * the caller's request.
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import type { Database, Json } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import type { Database, Json } from "../../../shared/database/types.js";
 import { nowIso } from "../../../shared/utils/time.js";
-import { throwOnError } from "../../../shared/supabase/query.js";
+import { throwOnError } from "../../../shared/database/query.js";
 import { GitIntegrationError } from "./connections.js";
 
 /** Minimal logger interface compatible with both pino and Fastify's logger. */
@@ -65,7 +65,7 @@ export async function invalidateCache(
   filters: { repo?: string; branch?: string },
 ): Promise<void> {
   // Not best-effort like the writes: a caller told "cleared" goes on to trust a fresh read.
-  let del = supabaseAdmin.from(table).delete().eq("organization_id", tenantId);
+  let del = dbClient.from(table).delete().eq("organization_id", tenantId);
   if (filters.repo) del = del.eq("repo", filters.repo);
   if (filters.branch) del = del.eq("branch", filters.branch);
   const { error } = await del;
@@ -116,7 +116,7 @@ export async function readRepoCache(
   repoKey: string,
   branch: string,
 ): Promise<unknown> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from(table)
     .select("result")
     .eq("organization_id", tenantId)
@@ -140,7 +140,7 @@ export async function readRepoCacheForRepos(
   tenantId: string,
   repoKeys: string[],
 ): Promise<Map<string, unknown>> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from(table)
     .select("repo, branch, result")
     .eq("organization_id", tenantId)
@@ -161,7 +161,7 @@ export async function readAnalysisCache(
   repoKey: string,
   branch: string,
 ): Promise<{ result: unknown; commitSha: string | null } | null> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("analysis_cache")
     .select("result, commit_sha")
     .eq("organization_id", tenantId)
@@ -177,7 +177,7 @@ export async function readAnalysisCacheForRepos(
   tenantId: string,
   repoKeys: string[],
 ): Promise<Map<string, unknown>> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("analysis_cache")
     .select("repo, branch, result")
     .eq("organization_id", tenantId)
@@ -190,7 +190,7 @@ export async function readAnalysisCacheForRepos(
  * tenant-scoped by the caller's project permission check.
  */
 export async function readSensitiveCache(projectId: string): Promise<unknown> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("sensitive_cache")
     .select("result")
     .eq("project_id", projectId)
@@ -216,7 +216,7 @@ export async function writeRepoCache(
   params: RepoCacheParams,
   logger: CacheLogger,
 ): Promise<void> {
-  const db = supabaseAdmin;
+  const db = dbClient;
   await runCacheWrite(table, () =>
     db.from(table).upsert(
       {
@@ -273,7 +273,7 @@ export async function writeAnalysisCache(
   params: AnalysisCacheParams,
   logger: CacheLogger,
 ): Promise<void> {
-  const db = supabaseAdmin;
+  const db = dbClient;
   await runCacheWrite("analysis_cache", () =>
     db.from("analysis_cache").upsert(
       {
@@ -301,7 +301,7 @@ export async function updateAnalysisCache(
   result: Json,
   logger: CacheLogger,
 ): Promise<void> {
-  const db = supabaseAdmin;
+  const db = dbClient;
   await runCacheWrite("analysis_cache", () =>
     db.from("analysis_cache").update({ result: result as Database["public"]["Tables"]["analysis_cache"]["Row"]["result"] })
       .eq("organization_id", tenantId).eq("repo", repoKey).eq("branch", branch),
@@ -317,7 +317,7 @@ export async function getLatestSuccessfulDeployId(
   repoKey: string,
   branch: string,
 ): Promise<string | null> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("deployments")
     .select("id")
     .eq("organization_id", tenantId)
@@ -341,7 +341,7 @@ export async function clearRepoFaviconFromAnalysisCache(
   branch: string,
   logger: CacheLogger,
 ): Promise<void> {
-  const db = supabaseAdmin;
+  const db = dbClient;
   const { data } = await db
     .from("analysis_cache")
     .select("result")
@@ -368,7 +368,7 @@ export async function writeRepoListCache(
   repos: Json,
   logger: CacheLogger,
 ): Promise<void> {
-  const db = supabaseAdmin;
+  const db = dbClient;
   await runCacheWrite("repo_cache", () =>
     db.from("repo_cache").upsert(
       {
@@ -391,7 +391,7 @@ export async function writeSensitiveCache(
   result: Json,
   logger: CacheLogger,
 ): Promise<void> {
-  const db = supabaseAdmin;
+  const db = dbClient;
   await runCacheWrite("sensitive_cache", () =>
     db.from("sensitive_cache").upsert(
       {

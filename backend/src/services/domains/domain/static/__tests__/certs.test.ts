@@ -7,7 +7,7 @@
  * the reconcile-logic tests and is left alone; coverage is added here, one
  * layer down, where the real `certs.ts` runs.
  *
- * Only `shared/supabase/client.js` is faked, with a builder that mimics
+ * Only `shared/database/client.js` is faked, with a builder that mimics
  * PostgREST's chain and returns real-shaped errors (`code`/`message`/`details`/`hint`).
  */
 
@@ -42,8 +42,8 @@ function builder(result: QueryResult): Record<string, unknown> {
   return chain;
 }
 
-vi.mock("../../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => {
       fromCalls.push(table);
       const next = queued.shift();

@@ -1,4 +1,4 @@
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
 
 export const IntegrationsError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "conflict" | "internal" | "service_unavailable">("IntegrationsError");
 export type IntegrationsError = InstanceType<typeof IntegrationsError>;

@@ -7,12 +7,12 @@
  * anything keyed on it runs (the deploy pipeline reuses the project's server,
  * application and env, and clones with the connection's token).
  */
-import { supabaseAdmin } from "../supabase/client.js";
+import { dbClient } from "../database/client.js";
 
 /** True when the row exists in the tenant. An empty id counts as owned: there is nothing to check. */
 async function belongsToTenant(table: "projects" | "git_connections", id: string | null | undefined, tenantId: string): Promise<boolean> {
   if (!id) return true;
-  const { data, error } = await supabaseAdmin.from(table).select("id").eq("id", id).eq("organization_id", tenantId).maybeSingle();
+  const { data, error } = await dbClient.from(table).select("id").eq("id", id).eq("organization_id", tenantId).maybeSingle();
   if (error) throw new Error(`Failed to verify ${table} ownership`);
   return data !== null;
 }

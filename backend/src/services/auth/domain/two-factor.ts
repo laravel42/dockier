@@ -1,8 +1,8 @@
 import QRCode from "qrcode";
 import { encryptJson, decryptJson } from "../../../shared/auth/crypto.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import {
   buildOtpAuthUrl,
@@ -22,7 +22,7 @@ interface TwoFactorRow {
 }
 
 async function loadTwoFactorRow(userId: string): Promise<TwoFactorRow> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("users")
     .select("two_factor_enabled, two_factor_secret_encrypted, two_factor_recovery_codes, two_factor_last_counter")
     .eq("id", userId)
@@ -56,7 +56,7 @@ async function spendTotp(userId: string, row: TwoFactorRow, code: string): Promi
   const secret = readSecret(row);
   const counter = secret ? matchTotpCounter(code, secret) : null;
   if (counter === null) return false;
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("users")
     .update({ two_factor_last_counter: counter, updated_at: nowIso() })
     .eq("id", userId)
@@ -71,7 +71,7 @@ async function spendRecoveryCode(userId: string, row: TwoFactorRow, code: string
   const hashes = recoveryHashes(row);
   const hash = hashRecoveryCode(code);
   if (!hashes.includes(hash)) return false;
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("users")
     .update({ two_factor_recovery_codes: hashes.filter((h) => h !== hash), updated_at: nowIso() })
     .eq("id", userId)
@@ -97,7 +97,7 @@ export async function setupTwoFactor(userId: string, email: string) {
   const secret = generateTotpSecret();
   const otpauthUrl = buildOtpAuthUrl(email, secret);
   const qrCodeUrl = await QRCode.toDataURL(otpauthUrl);
-  const { error: updateError } = await supabaseAdmin
+  const { error: updateError } = await dbClient
     .from("users")
     .update({
       two_factor_secret_encrypted: encryptJson(secret),
@@ -122,7 +122,7 @@ export async function enableTwoFactor(userId: string, token: string) {
     throw new TwoFactorError("Invalid verification code", "bad_request");
   }
   const { codes, hashes } = generateRecoveryCodes();
-  const { error: updateError } = await supabaseAdmin
+  const { error: updateError } = await dbClient
     .from("users")
     .update({
       two_factor_enabled: true,
@@ -142,7 +142,7 @@ export async function disableTwoFactor(userId: string, code: string) {
   const user = await loadTwoFactorRow(userId);
   if (!user.two_factor_enabled) throw new TwoFactorError("Two-factor authentication is not enabled", "bad_request");
   if (!(await spendSecondFactor(userId, user, code))) throw new TwoFactorError("Invalid authentication or recovery code", "bad_request");
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("users")
     .update({
       two_factor_enabled: false,
@@ -162,7 +162,7 @@ export async function regenerateRecoveryCodes(userId: string, code: string) {
   if (!user.two_factor_enabled) throw new TwoFactorError("Two-factor authentication is not enabled", "bad_request");
   if (!(await spendSecondFactor(userId, user, code))) throw new TwoFactorError("Invalid authentication or recovery code", "bad_request");
   const { codes, hashes } = generateRecoveryCodes();
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("users")
     .update({ two_factor_recovery_codes: hashes, updated_at: nowIso() })
     .eq("id", userId);
@@ -171,7 +171,7 @@ export async function regenerateRecoveryCodes(userId: string, code: string) {
 }
 
 export async function isTwoFactorEnabled(userId: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("users")
     .select("two_factor_enabled")
     .eq("id", userId)

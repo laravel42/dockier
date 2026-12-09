@@ -30,8 +30,8 @@ function chain(result: unknown): Record<string, unknown> {
   }
   return c;
 }
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: () => chain({ data: [], error: null, count: 0 }) },
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: { from: () => chain({ data: [], error: null, count: 0 }) },
 }));
 
 const { COMMAND_JOB_EXPIRE_SECONDS } = await import("../worker.js");

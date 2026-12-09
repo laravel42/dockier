@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from "vitest";
 import { createTestEnv } from "../../../../shared/__tests__/test-helpers.js";
 
 vi.mock("../../../../shared/config.js", () => ({ env: createTestEnv() }));
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: { from: vi.fn() } }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: { from: vi.fn() } }));
 
 const {
   generateDeployHookToken,

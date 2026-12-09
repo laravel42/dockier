@@ -15,9 +15,9 @@
  */
 
 import { readEncryptedOr } from "../shared/auth/crypto.js";
-import { supabaseAdmin } from "../shared/supabase/client.js";
-import { createDomainErrorClass } from "../shared/supabase/errors.js";
-import { unwrapQuery } from "../shared/supabase/query.js";
+import { dbClient } from "../shared/database/client.js";
+import { createDomainErrorClass } from "../shared/database/errors.js";
+import { unwrapQuery } from "../shared/database/query.js";
 
 const CredentialError = createDomainErrorClass<"not_found" | "internal" | "bad_request">("CredentialError");
 
@@ -155,7 +155,7 @@ export function toGcpServiceAccountKey(credential: ProviderCredential): string {
  * credential shape doesn't match the provider.
  */
 export async function getProviderCredentials(providerId: string): Promise<ResolvedProvider> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("server_providers")
     .select("provider,region,credentials,credentials_encrypted")
     .eq("id", providerId)

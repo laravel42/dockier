@@ -6,7 +6,7 @@
  * to the new container. This ensures processes survive re-deploys.
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { logger } from "../../../shared/logger.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { nowIso } from "../../../shared/utils/time.js";
@@ -16,7 +16,7 @@ import { SAFE_CRON_USER, installCronScript, startProcessScript } from "./scripts
 import { jobCronExpression } from "./scheduler-executor.js";
 import { jobCronCommand } from "./job-heartbeat.js";
 
-const db = supabaseAdmin;
+const db = dbClient;
 
 export interface RestoreResult {
   processes: number;

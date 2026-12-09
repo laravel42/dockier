@@ -9,13 +9,13 @@ import { describe, expect, it, vi } from "vitest";
 
 let storedPlaintext = "";
 
-vi.mock("../../../shared/supabase/client.js", () => {
+vi.mock("../../../shared/database/client.js", () => {
   const row = { encrypted_content: "ct", iv: "iv", auth_tag: "tag" };
   const chain: Record<string, unknown> = {};
   for (const m of ["from", "select", "eq", "order", "limit"]) chain[m] = () => chain;
   chain.maybeSingle = async () => ({ data: row, error: null });
   chain.single = async () => ({ data: row, error: null });
-  return { supabaseAdmin: chain };
+  return { dbClient: chain };
 });
 
 vi.mock("../../../shared/auth/crypto.js", () => ({

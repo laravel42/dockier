@@ -24,8 +24,8 @@ const rows: Record<string, Array<[string, string]>> = {
   projects: [["proj-mine", "org-1"], ["proj-theirs", "org-2"]],
   git_connections: [["conn-mine", "org-1"], ["conn-theirs", "org-2"]],
 };
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => {
       const filters: Record<string, string> = {};
       const chain = {

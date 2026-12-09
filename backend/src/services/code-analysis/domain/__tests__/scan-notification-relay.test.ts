@@ -18,7 +18,7 @@ import { emitScanNotification } from "../scan-events.js";
 
 // The subprocess module reaches Supabase only through scan-cancel; nothing here
 // touches the database, and importing the real client needs live config.
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: {} }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: {} }));
 
 const event: NotifyEvent = {
   tenantId: "org-1",

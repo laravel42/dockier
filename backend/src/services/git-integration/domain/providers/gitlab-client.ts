@@ -6,7 +6,7 @@
 
 import type { ConnectionLike } from "./provider-client.js";
 import { authHeaders, baseUrl, urlSeg } from "./provider-client.js";
-import { DomainError } from "../../../../shared/supabase/errors.js";
+import { DomainError } from "../../../../shared/database/errors.js";
 import { guardedFetch } from "../../../../shared/http/guarded-fetch.js";
 
 export class GitLabApiError extends DomainError {

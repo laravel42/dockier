@@ -35,7 +35,7 @@ import { markProjectInfraLive } from "../lifecycle/project-teardown.js";
 import { clearRepoFaviconFromAnalysisCache } from "../../../git-integration/domain/cache.js";
 import { logger } from "../../../../shared/logger.js";
 import { getDeploymentCurrentStatus } from "../deployments.js";
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
+import { dbClient } from "../../../../shared/database/client.js";
 import { logTimestamp as ts } from "../../../../shared/utils/time.js";
 import { getErrDetail } from "../../../../shared/utils/error-message.js";
 import { revealEnv } from "../../../projects/domain/env.js";
@@ -260,7 +260,7 @@ export async function executeComposePipeline(event: PipelineInput): Promise<void
 async function loadComposeConfig(projectId?: string): Promise<ComposeDeployConfig | null> {
   if (!projectId) return null;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("projects")
     .select("settings")
     .eq("id", projectId)
@@ -284,7 +284,7 @@ async function loadComposeConfig(projectId?: string): Promise<ComposeDeployConfi
 }
 
 async function getOrganizationName(tenantId: string): Promise<string> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("organizations")
     .select("name")
     .eq("id", tenantId)

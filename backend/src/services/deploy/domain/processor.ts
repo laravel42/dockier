@@ -3,7 +3,7 @@ import { generateTofuPreview, getDefaultRegion } from "./planning/planner.js";
 import { resolveDeployTemplate } from "./planning/templates.js";
 import { DeployError } from "./providers.js";
 import type { DeployStrategy } from "../types.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { emitDeploySuccessNotification, emitDeployFailureNotification } from "./pipeline/helpers.js";
 import { markProjectInfraLive } from "./lifecycle/project-teardown.js";
 import { clearRepoFaviconFromAnalysisCache } from "../../git-integration/domain/cache.js";
@@ -197,7 +197,7 @@ export async function createDeploymentRecord(input: CreateDeploymentInput, provi
     updated_at: createdAt,
   };
 
-  const { error } = await supabaseAdmin.from("deployments").insert(deploymentPayload);
+  const { error } = await dbClient.from("deployments").insert(deploymentPayload);
   if (error) throw new DeployError("Failed to create deployment", "internal", error);
 
   return deploymentPayload;
@@ -227,7 +227,7 @@ export async function applyDeploymentWebhookUpdate(
     updates.status = "deploying";
   }
 
-  const { data: current } = await supabaseAdmin
+  const { data: current } = await dbClient
     .from("deployments")
     .select("logs,organization_id,project_id,repo,branch,commit_hash,deploy_strategy,provider_id")
     .eq("id", buildId)
@@ -276,7 +276,7 @@ export async function applyDeploymentWebhookUpdate(
     await markProjectInfraLive(current.project_id, current.organization_id);
   }
 
-  await supabaseAdmin.from("deployments").update(updates).eq("id", buildId);
+  await dbClient.from("deployments").update(updates).eq("id", buildId);
 
   if (payload.status === "success") {
     if (current?.organization_id && current?.repo && current?.branch) {

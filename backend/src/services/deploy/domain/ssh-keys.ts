@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { throwOnError, unwrapList } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { throwOnError, unwrapList } from "../../../shared/database/query.js";
 import { DeployError } from "./providers.js";
 import { nowIso } from "../../../shared/utils/time.js";
 
@@ -13,7 +13,7 @@ export function normalizeSshPublicKey(publicKey: string): string {
 
 async function findDuplicateSshKey(tenantId: string, publicKey: string): Promise<boolean> {
   const normalized = normalizeSshPublicKey(publicKey);
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssh_keys")
     .select("public_key")
     .eq("organization_id", tenantId);
@@ -22,7 +22,7 @@ async function findDuplicateSshKey(tenantId: string, publicKey: string): Promise
 }
 
 export async function listSshKeys(tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssh_keys")
     .select("id,label,public_key,fingerprint,created_at")
     .eq("organization_id", tenantId)
@@ -70,7 +70,7 @@ export async function createSshKey(params: CreateSshKeyParams) {
     fingerprint,
     created_at: nowIso(),
   };
-  const { error } = await supabaseAdmin.from("ssh_keys").insert(payload);
+  const { error } = await dbClient.from("ssh_keys").insert(payload);
   throwOnError(error, DeployError, {
     internalMsg: "Failed to create SSH key",
     duplicateMsg: "This SSH public key is already registered",
@@ -85,7 +85,7 @@ export async function createSshKey(params: CreateSshKeyParams) {
 }
 
 export async function deleteSshKey(keyId: string, tenantId: string) {
-  const { error, count } = await supabaseAdmin
+  const { error, count } = await dbClient
     .from("ssh_keys")
     .delete({ count: "exact" })
     .eq("id", keyId)

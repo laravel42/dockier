@@ -1,5 +1,5 @@
 import { scanProgressSchema, summarySchema, type ScanStatus, type FindingSeverity } from "../schemas.js";
-import type { TableRow } from "../../../shared/supabase/types.js";
+import type { TableRow } from "../../../shared/database/types.js";
 
 type ScanRow = TableRow<"scans">;
 type FindingRow = TableRow<"findings">;

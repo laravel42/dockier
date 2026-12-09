@@ -1,6 +1,6 @@
 /** Cancel records intent in the database; the instance owning the subprocess polls it, so any instance can serve the request. */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { markScanFailed } from "./scan-persistence.js";
 
@@ -16,7 +16,7 @@ export class ScanCancelledError extends Error {
 
 /** False when the scan is not running; the status filter keeps a late click off a finished scan. */
 export async function requestScanCancel(scanId: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scans")
     .update({ cancel_requested_at: nowIso() })
     .eq("id", scanId)
@@ -28,7 +28,7 @@ export async function requestScanCancel(scanId: string): Promise<boolean> {
 }
 
 export async function isScanCancelRequested(scanId: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scans")
     .select("cancel_requested_at")
     .eq("id", scanId)
@@ -44,7 +44,7 @@ export async function isScanCancelRequested(scanId: string): Promise<boolean> {
  * marked failed, and lets a second run of the same project start.
  */
 export async function pollRunningScan(scanId: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scans")
     .update({ updated_at: nowIso() })
     .eq("id", scanId)

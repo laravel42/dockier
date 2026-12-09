@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { gitConnectionBelongsToTenant, projectBelongsToTenant } from "../../../shared/service-clients/tenant-ownership.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/supabase/query.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/database/query.js";
+import type { Json } from "../../../shared/database/types.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { defaultSummary, rowToScan } from "./mappers.js";
 import { enqueueScan } from "./worker.js";
@@ -39,7 +39,7 @@ const projectScanRunningError = () => new CodeAnalysisError(PROJECT_SCAN_RUNNING
  */
 async function hasLiveRunningScan(tenantId: string, projectId: string, exceptScanId?: string): Promise<boolean> {
   // Tenant-scoped: createScan does not verify projectId, so this must not report on another tenant's project.
-  let query = supabaseAdmin
+  let query = dbClient
     .from("scans")
     .select("id")
     .eq("organization_id", tenantId)
@@ -79,7 +79,7 @@ export async function createScan(params: CreateScanParams) {
     created_at: now,
     updated_at: now,
   };
-  const { error } = await supabaseAdmin.from("scans").insert(payload);
+  const { error } = await dbClient.from("scans").insert(payload);
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to create scan" });
   return rowToScan(payload);
 }
@@ -96,7 +96,7 @@ export async function listScans(params: ListScansParams) {
   const { tenantId, projectId, branch, limit = 20, offset = 0 } = params;
 
   // Count query for pagination metadata
-  let countQuery = supabaseAdmin
+  let countQuery = dbClient
     .from("scans")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", tenantId);
@@ -106,7 +106,7 @@ export async function listScans(params: ListScansParams) {
   const total = count ?? 0;
 
   // Build the data query
-  let query = supabaseAdmin
+  let query = dbClient
     .from("scans")
     .select("*")
     .eq("organization_id", tenantId)
@@ -133,7 +133,7 @@ export async function listScans(params: ListScansParams) {
   // Re-fetch only if reconciliation actually changed any rows
   let finalRows = rows;
   if (needsRefresh) {
-    let refreshQuery = supabaseAdmin
+    let refreshQuery = dbClient
       .from("scans")
       .select("*")
       .eq("organization_id", tenantId)
@@ -182,7 +182,7 @@ async function mapScansWithCounts(rows: ScanRowForMapping[]) {
  */
 export async function listLatestScansByProject(tenantId: string, projectIds: string[]) {
   const load = async () => {
-    const { data, error } = await supabaseAdmin.rpc("latest_scans_for_projects", {
+    const { data, error } = await dbClient.rpc("latest_scans_for_projects", {
       p_organization_id: tenantId,
       p_project_ids: projectIds,
     });
@@ -212,7 +212,7 @@ export async function listLatestScansByProject(tenantId: string, projectIds: str
 
 export async function getScan(scanId: string, tenantId: string) {
   const load = async () => {
-    const { data, error } = await supabaseAdmin.from("scans").select("*").eq("id", scanId).single();
+    const { data, error } = await dbClient.from("scans").select("*").eq("id", scanId).single();
     return unwrapQuery(data, error, CodeAnalysisError, {
       notFoundMsg: "Scan not found",
       internalMsg: "Failed to fetch scan",
@@ -249,7 +249,7 @@ export async function getScan(scanId: string, tenantId: string) {
 }
 
 export async function deleteScan(scanId: string, tenantId: string) {
-  const { data: existing, error: fetchError } = await supabaseAdmin
+  const { data: existing, error: fetchError } = await dbClient
     .from("scans")
     .select("id,organization_id,status")
     .eq("id", scanId)
@@ -264,16 +264,16 @@ export async function deleteScan(scanId: string, tenantId: string) {
     throw new CodeAnalysisError("This scan is still running. Cancel it first, then delete it.", "bad_request");
   }
 
-  const { error: findingsError } = await supabaseAdmin.from("findings").delete().eq("scan_id", scanId).eq("organization_id", tenantId);
+  const { error: findingsError } = await dbClient.from("findings").delete().eq("scan_id", scanId).eq("organization_id", tenantId);
   throwOnError(findingsError, CodeAnalysisError, { internalMsg: "Failed to delete scan findings" });
 
-  const { error } = await supabaseAdmin.from("scans").delete().eq("id", scanId).eq("organization_id", tenantId);
+  const { error } = await dbClient.from("scans").delete().eq("id", scanId).eq("organization_id", tenantId);
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to delete scan" });
 }
 
 /** Records the request only; the instance running the scan stops it on its next poll. */
 export async function cancelScan(scanId: string, tenantId: string) {
-  const { data, error } = await supabaseAdmin.from("scans").select("*").eq("id", scanId).single();
+  const { data, error } = await dbClient.from("scans").select("*").eq("id", scanId).single();
   const scan = unwrapQuery(data, error, CodeAnalysisError, { notFoundMsg: "Scan not found" });
   assertOwnership(scan, tenantId, CodeAnalysisError, "Not your scan");
 
@@ -284,7 +284,7 @@ export async function cancelScan(scanId: string, tenantId: string) {
 }
 
 export async function runScan(scanId: string, tenantId: string, options: RunScanOptions = {}, correlationId?: string) {
-  const { data, error } = await supabaseAdmin.from("scans").select("*").eq("id", scanId).single();
+  const { data, error } = await dbClient.from("scans").select("*").eq("id", scanId).single();
   const scan = unwrapQuery(data, error, CodeAnalysisError, { notFoundMsg: "Scan not found" });
   assertOwnership(scan, tenantId, CodeAnalysisError, "Not your scan");
   // After the ownership check (it writes). A stale "running" row is failed here, so
@@ -314,7 +314,7 @@ export async function runScan(scanId: string, tenantId: string, options: RunScan
   // the serialization point, so the loser gets 0 rows back and bails out.
   // The queue cannot do this: `security-scan` is created without a policy, so
   // it is `standard`, where pg-boss ignores singletonKey for deduplication.
-  const { data: updated, error: updateError } = await supabaseAdmin
+  const { data: updated, error: updateError } = await dbClient
     .from("scans")
     .update({
       status: "running",

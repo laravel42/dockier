@@ -6,8 +6,8 @@
  * and independent testability.
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { throwOnError, type PostgrestError } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { throwOnError, type PostgrestError } from "../../../shared/database/query.js";
 import { canManageRole, invalidatePermissionCache, loadRolePermissions, type ResolvedAuth } from "../../../shared/permissions/authorization.js";
 import { UsersError } from "./users.js";
 
@@ -16,7 +16,7 @@ import { UsersError } from "./users.js";
  * actor has sufficient hierarchy level to assign it. Returns the role row on success.
  */
 export async function validateRoleAssignment(roleId: string, tenantId: string, actor: ResolvedAuth) {
-  const { data: role, error } = await supabaseAdmin
+  const { data: role, error } = await dbClient
     .from("roles")
     .select("id,system_key")
     .eq("id", roleId)
@@ -38,7 +38,7 @@ export async function assignRoleToUser(
 ) {
   await validateRoleAssignment(roleId, tenantId, resolvedAuth);
 
-  const { error: membershipError } = await supabaseAdmin.from("organization_memberships").insert({
+  const { error: membershipError } = await dbClient.from("organization_memberships").insert({
     organization_id: tenantId,
     user_id: userId,
     role_id: roleId,
@@ -58,7 +58,7 @@ export async function updateUserRole(
   resolvedAuth: ResolvedAuth,
 ) {
   // Check for existing membership
-  const { data: targetMembership, error: membershipLookupError } = await supabaseAdmin
+  const { data: targetMembership, error: membershipLookupError } = await dbClient
     .from("organization_memberships")
     .select("is_owner,role_id,roles!left(system_key)")
     .eq("organization_id", tenantId)
@@ -71,7 +71,7 @@ export async function updateUserRole(
   // Anyone else would be pulled into the tenant without consent (and could then be
   // removed, which used to delete their whole account).
   if (!targetMembership) {
-    const { data: user, error: userError } = await supabaseAdmin
+    const { data: user, error: userError } = await dbClient
       .from("users")
       .select("organization_id")
       .eq("id", userId)
@@ -104,7 +104,7 @@ export async function updateUserRole(
   // Validate target role
   await validateRoleAssignment(roleId, tenantId, resolvedAuth);
 
-  const { error: updateError } = await supabaseAdmin
+  const { error: updateError } = await dbClient
     .from("organization_memberships")
     .update({ role_id: roleId })
     .eq("organization_id", tenantId)

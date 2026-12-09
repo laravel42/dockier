@@ -94,8 +94,8 @@ vi.mock("../domains.js", () => ({
   listCertificates: async () => [],
 }));
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: () => ({ update: () => ({ eq: async () => ({ error: null }) }) }),
   },
 }));

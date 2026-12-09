@@ -19,8 +19,8 @@ let lastDeploy: Row | null = null;
 
 // `eq` is APPLIED, not just accepted: a mock that ignores the filters passes
 // the raw-string comparison this test exists to catch.
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => {
       const filters: Array<[string, unknown]> = [];
       const chain: Record<string, unknown> = {};

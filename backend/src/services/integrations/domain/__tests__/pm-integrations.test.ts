@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: { from: vi.fn(() => { throw new Error("no DB in this test"); }) } }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: { from: vi.fn(() => { throw new Error("no DB in this test"); }) } }));
 import { createPMIntegration } from "../pm-integrations.js";
 import { integrationRequestSchema, integrationCreateIssueSchema } from "../../schemas.js";
 

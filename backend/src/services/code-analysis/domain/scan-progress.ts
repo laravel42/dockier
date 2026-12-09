@@ -1,5 +1,5 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import type { Json } from "../../../shared/database/types.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { parseSummary } from "./mappers.js";
 import { broadcastScanEvent, type ScanProgressPayload } from "./scan-events.js";
@@ -41,7 +41,7 @@ export async function updateScanProgress(scanId: string, progress: ScanProgressP
   // Claim the slot before awaiting, or every concurrent caller passes the gate (EMFILE).
   lastDbWrite.set(scanId, now);
 
-  const { data, error: fetchError } = await supabaseAdmin
+  const { data, error: fetchError } = await dbClient
     .from("scans")
     .select("summary")
     .eq("id", scanId)
@@ -49,7 +49,7 @@ export async function updateScanProgress(scanId: string, progress: ScanProgressP
   if (fetchError || !data) return;
 
   const summary = { ...parseSummary(data.summary), progress };
-  await supabaseAdmin
+  await dbClient
     .from("scans")
     .update({ summary: summary as unknown as Json, updated_at: nowIso() })
     // A write in flight must not overwrite the summary.error of a scan that just failed.
@@ -62,7 +62,7 @@ export async function persistScanProgress(scanId: string, progress: ScanProgress
   clearProgressBroadcastTimer(scanId);
   broadcastScanEvent(scanId, { type: "progress", scanId, progress });
 
-  const { data, error: fetchError } = await supabaseAdmin
+  const { data, error: fetchError } = await dbClient
     .from("scans")
     .select("summary")
     .eq("id", scanId)
@@ -70,7 +70,7 @@ export async function persistScanProgress(scanId: string, progress: ScanProgress
   if (fetchError || !data) return;
 
   const summary = { ...parseSummary(data.summary), progress };
-  await supabaseAdmin
+  await dbClient
     .from("scans")
     .update({ summary: summary as unknown as Json, updated_at: nowIso() })
     .eq("id", scanId);

@@ -24,8 +24,8 @@ vi.mock("../../../shared/config.js", () => ({
   env: createTestEnv({ WEBHOOK_SECRET: "test-webhook-secret-for-testing" }),
 }));
 
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: vi.fn(),
     auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() },
   },

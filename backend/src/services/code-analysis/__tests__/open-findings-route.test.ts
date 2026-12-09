@@ -17,8 +17,8 @@ vi.mock("../../../shared/config.js", () => ({ env: createTestEnv() }));
 
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (...args: unknown[]) => mockFrom(...args),
     rpc: (...args: unknown[]) => mockRpc(...args),
     auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() },

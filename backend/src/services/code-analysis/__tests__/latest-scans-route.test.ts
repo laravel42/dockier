@@ -16,8 +16,8 @@ import { PERMISSIONS } from "../../../shared/permissions/constants.js";
 vi.mock("../../../shared/config.js", () => ({ env: createTestEnv() }));
 
 const mockFrom = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (...args: unknown[]) => mockFrom(...args),
     auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() },
   },

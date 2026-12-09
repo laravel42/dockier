@@ -1,6 +1,6 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapList } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapList } from "../../../shared/database/query.js";
 import { invalidatePermissionCache } from "../../../shared/permissions/authorization.js";
 import { seedDefaultRoles } from "../../roles/seed.js";
 import { countRecoveryCodes } from "./two-factor.js";
@@ -26,7 +26,7 @@ export interface ResolvedPermissions {
  * List all active memberships for a user across organizations.
  */
 export async function listMembershipsForUser(userId: string): Promise<Membership[]> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("organization_memberships")
     .select("id,role_id,is_owner,organization_id,organizations!inner(id,name,slug),roles!left(name)")
     .eq("user_id", userId)
@@ -59,7 +59,7 @@ export async function listMembershipsForUser(userId: string): Promise<Membership
  * Throws on database errors to avoid silently masking failures as "no permissions".
  */
 export async function resolveUserPermissions(userId: string, tenantId: string): Promise<ResolvedPermissions> {
-  const { data: membership, error: membershipError } = await supabaseAdmin
+  const { data: membership, error: membershipError } = await dbClient
     .from("organization_memberships")
     .select("role_id, is_owner")
     .eq("organization_id", tenantId)
@@ -73,7 +73,7 @@ export async function resolveUserPermissions(userId: string, tenantId: string): 
     return { permissions: [], roleId: "", roleName: "", systemKey: null, isOwner: false };
   }
 
-  const { data: role, error: roleError } = await supabaseAdmin
+  const { data: role, error: roleError } = await dbClient
     .from("roles")
     .select("id, name, system_key")
     .eq("id", membership.role_id)
@@ -85,7 +85,7 @@ export async function resolveUserPermissions(userId: string, tenantId: string): 
     return { permissions: [], roleId: "", roleName: "", systemKey: null, isOwner: membership.is_owner ?? false };
   }
 
-  const { data: rolePerms, error: permsError } = await supabaseAdmin
+  const { data: rolePerms, error: permsError } = await dbClient
     .from("role_permissions")
     .select("permission_id")
     .eq("role_id", role.id);
@@ -109,7 +109,7 @@ export async function resolvePermissionsWithMigration(userId: string, tenantId: 
 
   if (!resolved.roleId) {
     const seeded = await seedDefaultRoles(tenantId);
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from("organization_memberships")
       .update({ role_id: seeded.memberRoleId })
       .eq("organization_id", tenantId)
@@ -130,7 +130,7 @@ export type MembershipError = InstanceType<typeof MembershipError>;
  * Used by the /auth/me endpoint.
  */
 export async function getAuthenticatedUser(userId: string, tenantId: string) {
-  const { data: user, error: userError } = await supabaseAdmin
+  const { data: user, error: userError } = await dbClient
     .from("users")
     .select("id,email,name,two_factor_enabled,two_factor_recovery_codes")
     .eq("id", userId)

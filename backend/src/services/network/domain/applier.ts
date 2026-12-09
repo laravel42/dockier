@@ -24,7 +24,7 @@ import { getCfn, getEc2, getSsm } from "../../../lib/aws-sdk.js";
 import { deriveRepoName, stackNameFor } from "../../../lib/naming.js";
 import { getProviderCredentialsSafe, toAwsCredentials, type ProviderCredential } from "../../../lib/provider-credentials.js";
 import { getActiveDeployment } from "../../../shared/service-clients/deployments.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import {
   listSecurityRules,
   listRedirectRules,
@@ -272,7 +272,7 @@ async function executeOnHost(target: ExecutionTarget, script: string): Promise<H
  * access to password hashes (they're not exposed in the API response).
  */
 async function buildHtpasswdContent(ruleId: string): Promise<string> {
-  const { data: creds, error } = await supabaseAdmin
+  const { data: creds, error } = await dbClient
     .from("security_rule_credentials")
     .select("username, password_hash")
     .eq("security_rule_id", ruleId);

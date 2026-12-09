@@ -7,12 +7,12 @@
  * row belonging to another path.
  */
 
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
+import { dbClient } from "../../../../shared/database/client.js";
 import { logger } from "../../../../shared/logger.js";
 import { nowIso } from "../../../../shared/utils/time.js";
 import { classifyDbError, type StaticFailure } from "./failures.js";
 import { POLLABLE_CERT_STATES } from "./deadlines.js";
-import type { Json, TableUpdate } from "../../../../shared/supabase/types.js";
+import type { Json, TableUpdate } from "../../../../shared/database/types.js";
 import type { SslCertificateRow } from "../../schemas.js";
 import { toValidationRecord } from "../mappers.js";
 import type { CertVerificationState, DnsValidationRecord } from "../mappers.js";
@@ -95,7 +95,7 @@ const SELECT_COLUMNS =
  * delete over data that could not be read.
  */
 export async function listStaticCertRows(projectId: string): Promise<ListCertRowsResult> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssl_certificates")
     .select(SELECT_COLUMNS)
     .eq("project_id", projectId)
@@ -130,7 +130,7 @@ export async function ensureStaticCertRow(params: {
   if (!existing.ok) return existing;
   if (existing.row) return { ok: true, row: existing.row };
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssl_certificates")
     .insert({
       organization_id: tenantId,
@@ -178,7 +178,7 @@ export async function findStaticCertRow(
   projectId: string,
   domainName: string,
 ): Promise<FindCertRowResult> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssl_certificates")
     .select(SELECT_COLUMNS)
     .eq("project_id", projectId)
@@ -223,7 +223,7 @@ const POLL_BATCH_LIMIT = 200;
 export async function listCertRowsForPoll(): Promise<
   { ok: true; rows: PollCandidateRow[] } | CertRowFailure
 > {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("ssl_certificates")
     .select(POLL_SELECT_COLUMNS)
     .in("type", STATIC_CERT_TYPES as unknown as string[])
@@ -257,7 +257,7 @@ export async function listCertRowsForPoll(): Promise<
  * The sweep is its only writer for cadence purposes — see `poll-sweep.ts`.
  */
 export async function touchCertPolled(certificateId: string): Promise<boolean> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("ssl_certificates")
     .update({ updated_at: nowIso() })
     .eq("id", certificateId);
@@ -327,7 +327,7 @@ export async function setCertState(
   if (update.expiresAt !== undefined) row.expires_at = update.expiresAt;
   if (update.attachStartedAt !== undefined) row.attach_started_at = update.attachStartedAt;
 
-  const { error } = await supabaseAdmin.from("ssl_certificates").update(row).eq("id", certificateId);
+  const { error } = await dbClient.from("ssl_certificates").update(row).eq("id", certificateId);
 
   if (error) {
     logger.error({ err: error, certificateId }, "[domains:static] failed to update certificate state");
@@ -348,7 +348,7 @@ export async function deleteStaticCertRows(
 ): Promise<{ ok: boolean }> {
   if (domainNames.length === 0) return { ok: true };
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("ssl_certificates")
     .delete()
     .eq("project_id", projectId)

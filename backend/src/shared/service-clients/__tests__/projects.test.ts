@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 const filters: Array<[string, string]> = [];
-vi.mock("../../supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../database/client.js", () => ({
+  dbClient: {
     from: () => {
       const chain = {
         select: () => chain,

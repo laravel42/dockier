@@ -26,9 +26,9 @@
 
 import fp from "fastify-plugin";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { supabaseAdmin } from "../supabase/client.js";
+import { dbClient } from "../database/client.js";
 import { getAuth } from "../auth/auth.js";
-import type { Json } from "../supabase/types.js";
+import type { Json } from "../database/types.js";
 import type { PermissionKey } from "../permissions/constants.js";
 
 /**
@@ -96,7 +96,7 @@ export const projectAccessPlugin = fp(async (app: FastifyInstance) => {
 
     const auth = getAuth(request);
 
-    const { data, error } = await supabaseAdmin
+    const { data, error } = await dbClient
       .from("projects")
       .select("id, name, repository, branch, connection_id, platform, source_type, settings")
       .eq("id", projectId)

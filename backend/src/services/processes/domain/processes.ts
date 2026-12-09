@@ -1,15 +1,15 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, deleteOrThrow } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, deleteOrThrow } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import type { BackgroundProcessRow, ScheduledJobRow } from "../schemas.js";
-import type { TableUpdate } from "../../../shared/supabase/types.js";
+import type { TableUpdate } from "../../../shared/database/types.js";
 import { rowToProcess, rowToJob, type BackgroundProcessResponse, type ScheduledJobResponse } from "./mappers.js";
 
 export const ProcessesError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal">("ProcessesError");
 export type ProcessesError = InstanceType<typeof ProcessesError>;
 
-const db = supabaseAdmin;
+const db = dbClient;
 
 // ─── Background Processes ───
 

@@ -14,8 +14,8 @@ vi.mock("../../../shared/config.js", () => ({ env: createTestEnv() }));
 // Track every supabase table access so we can assert no deployment writes occur.
 const fromCalls: string[] = [];
 const updateSpy = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => {
       fromCalls.push(table);
       return {

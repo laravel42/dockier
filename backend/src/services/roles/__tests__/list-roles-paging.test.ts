@@ -24,8 +24,8 @@ function chain(result: () => unknown) {
   return c;
 }
 
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => chain(() => (table === "roles" ? { data: ROLES, error: null } : { data: ROWS.slice(0, 1000), error: null })),
   },
 }));

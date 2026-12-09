@@ -3,7 +3,7 @@ import { fetchRepoFile, getRepoFileTree, type ConnectionLike } from "../provider
 import { countListItems } from "../providers/github-client.js";
 import { cacheFreshSince, CACHE_TTL_MS } from "../cache.js";
 
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: {} }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: {} }));
 
 function res(status: number, body: unknown = [], headers: Record<string, string> = {}): Response {
   return new Response(status === 204 ? null : JSON.stringify(body), { status, headers });

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { encryptJson, decryptJson } from "../../../shared/auth/crypto.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/supabase/query.js";
-import type { Database } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/database/query.js";
+import type { Database } from "../../../shared/database/types.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { rowToSummary } from "./mappers.js";
 
@@ -63,7 +63,7 @@ export function assertPMProvider(provider: string): PMProvider {
 }
 
 export async function getPMIntegrationForTenant(integrationId: string, tenantId: string): Promise<PMIntegrationRow> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("pm_integrations")
     .select("id,organization_id,provider,name,credentials_encrypted,enabled,created_at")
     .eq("id", integrationId)
@@ -95,7 +95,7 @@ export async function createPMIntegration(params: CreatePMIntegrationParams) {
   const { tenantId, provider, name, config, enabled = true } = params;
   assertPMProvider(provider);
   assertValidConfig(provider, config);
-  const { data: existing, error: checkError } = await supabaseAdmin
+  const { data: existing, error: checkError } = await dbClient
     .from("pm_integrations")
     .select("id")
     .eq("organization_id", tenantId)
@@ -115,7 +115,7 @@ export async function createPMIntegration(params: CreatePMIntegrationParams) {
     enabled,
     created_at: now,
   };
-  const { error } = await supabaseAdmin.from("pm_integrations").insert(payload);
+  const { error } = await dbClient.from("pm_integrations").insert(payload);
   throwOnError(error, IntegrationsError, {
     internalMsg: "Failed to create integration",
     duplicateMsg: `A ${provider} integration already exists`,
@@ -124,7 +124,7 @@ export async function createPMIntegration(params: CreatePMIntegrationParams) {
 }
 
 export async function listPMIntegrations(tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("pm_integrations")
     .select("id,provider,name,enabled,created_at")
     .eq("organization_id", tenantId)
@@ -155,7 +155,7 @@ export async function updatePMIntegration(params: UpdatePMIntegrationParams) {
 
   if (Object.keys(updates).length === 0) return rowToSummary(existing);
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("pm_integrations")
     .update(updates)
     .eq("id", integrationId)
@@ -168,6 +168,6 @@ export async function updatePMIntegration(params: UpdatePMIntegrationParams) {
 
 export async function deletePMIntegration(integrationId: string, tenantId: string) {
   await getPMIntegrationForTenant(integrationId, tenantId);
-  const { error } = await supabaseAdmin.from("pm_integrations").delete().eq("id", integrationId).eq("organization_id", tenantId);
+  const { error } = await dbClient.from("pm_integrations").delete().eq("id", integrationId).eq("organization_id", tenantId);
   throwOnError(error, IntegrationsError, { internalMsg: "Failed to delete integration" });
 }

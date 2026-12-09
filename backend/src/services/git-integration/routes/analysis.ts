@@ -6,7 +6,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { getAuth } from "../../../shared/auth/auth.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import type { Json } from "../../../shared/database/types.js";
 import { analyzeSensitiveDataFromText, detectDbEngine, getHeadCommitSha, runRepoAnalysis } from "../domain/analysis.js";
 import { getRepoFileTree } from "../domain/providers/provider-client.js";
 import { detectMultiService } from "../domain/multi-service.js";

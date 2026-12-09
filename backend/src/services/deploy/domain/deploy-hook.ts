@@ -12,7 +12,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { encryptJson, decryptJson } from "../../../shared/auth/crypto.js";
 import { logger } from "../../../shared/logger.js";
 
@@ -71,7 +71,7 @@ export function verifyDeployHookToken(params: VerifyDeployHookTokenParams): bool
  * existing "Project not found" response for either failure mode.
  */
 export async function getProjectForDeployHook(projectId: string) {
-  const { data: project, error } = await supabaseAdmin
+  const { data: project, error } = await dbClient
     .from("projects")
     .select("id, organization_id, repository, branch, connection_id, settings")
     .eq("id", projectId)

@@ -6,7 +6,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { createTestEnv } from "../../../../shared/__tests__/test-helpers.js";
 
 vi.mock("../../../../shared/config.js", () => ({ env: createTestEnv() }));
-vi.mock("../../../../shared/supabase/client.js", () => ({ supabaseAdmin: {} }));
+vi.mock("../../../../shared/database/client.js", () => ({ dbClient: {} }));
 
 const { stageHealthCheck } = await import("../pipeline/stages.js");
 const { stageVerifyDeploy } = await import("../dokploy/stages/verify-deploy.js");

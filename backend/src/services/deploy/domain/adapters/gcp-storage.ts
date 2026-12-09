@@ -1,7 +1,7 @@
 import { join } from "node:path";
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
+import { dbClient } from "../../../../shared/database/client.js";
 
-const db = supabaseAdmin;
+const db = dbClient;
 import { toGcpServiceAccountKey } from "../../../../lib/provider-credentials.js";
 import {
   getGcpAccessToken,

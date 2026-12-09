@@ -23,7 +23,7 @@ import { markProjectInfraLive } from "../lifecycle/project-teardown.js";
 import { clearRepoFaviconFromAnalysisCache } from "../../../git-integration/domain/cache.js";
 import { logger } from "../../../../shared/logger.js";
 import { getDeploymentCurrentStatus } from "../deployments.js";
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
+import { dbClient } from "../../../../shared/database/client.js";
 import { logTimestamp as ts } from "../../../../shared/utils/time.js";
 import { getErrDetail } from "../../../../shared/utils/error-message.js";
 
@@ -443,7 +443,7 @@ export async function executeDokployPipeline(event: PipelineInput): Promise<void
 // ─── Helpers ─────────────────────────────────────────────────────
 
 async function getOrganizationName(tenantId: string): Promise<string> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("organizations")
     .select("name")
     .eq("id", tenantId)

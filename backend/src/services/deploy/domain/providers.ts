@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { encryptJson, readEncryptedOr } from "../../../shared/auth/crypto.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, unwrapList, assertOwnership } from "../../../shared/database/query.js";
 import type { ProviderRow } from "../types.js";
 import { rowToProvider } from "./mappers.js";
 import { nowIso } from "../../../shared/utils/time.js";
@@ -46,7 +46,7 @@ export async function createProvider(params: CreateProviderParams) {
     region: region ?? "",
     created_at: now,
   };
-  const { error } = await supabaseAdmin.from("server_providers").insert(payload);
+  const { error } = await dbClient.from("server_providers").insert(payload);
   throwOnError(error, DeployError, {
     internalMsg: "Failed to create provider",
     duplicateMsg: `A provider with label "${label}" already exists`,
@@ -55,7 +55,7 @@ export async function createProvider(params: CreateProviderParams) {
 }
 
 export async function listProviders(tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("server_providers")
     .select("id,provider,label,region,created_at")
     .eq("organization_id", tenantId)
@@ -65,7 +65,7 @@ export async function listProviders(tenantId: string) {
 }
 
 export async function getProviderForTenant(providerId: string, tenantId: string) {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("server_providers")
     .select("id,provider,label,region,credentials,credentials_encrypted,created_at,organization_id")
     .eq("id", providerId)
@@ -126,7 +126,7 @@ export async function updateProvider(params: UpdateProviderParams) {
 
   if (Object.keys(updates).length === 0) return rowToProvider(existing);
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("server_providers")
     .update(updates)
     .eq("id", providerId)
@@ -143,10 +143,10 @@ export async function updateProvider(params: UpdateProviderParams) {
 export async function deleteProvider(providerId: string, tenantId: string) {
   await getProviderForTenant(providerId, tenantId);
 
-  const { error: deploymentsError } = await supabaseAdmin.from("deployments").delete().eq("provider_id", providerId).eq("organization_id", tenantId);
+  const { error: deploymentsError } = await dbClient.from("deployments").delete().eq("provider_id", providerId).eq("organization_id", tenantId);
   throwOnError(deploymentsError, DeployError, { internalMsg: "Failed to delete associated deployments" });
 
-  const { error } = await supabaseAdmin.from("server_providers").delete().eq("id", providerId).eq("organization_id", tenantId);
+  const { error } = await dbClient.from("server_providers").delete().eq("id", providerId).eq("organization_id", tenantId);
   throwOnError(error, DeployError, { internalMsg: "Failed to delete provider" });
 }
 

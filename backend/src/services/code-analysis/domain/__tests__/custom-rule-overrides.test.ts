@@ -16,8 +16,8 @@ const listRows = (org: string) =>
     ? [{ ...SYSTEM_RULE, severity: "ERROR", message: "AWS key", pattern: "AKIA", extensions: [], enabled: true, yaml_content: null, created_at: "t" }]
     : [];
 
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => ({
       select: () => {
         let org = "";

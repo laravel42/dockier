@@ -1,7 +1,7 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { encrypt, decrypt } from "../../../shared/auth/crypto.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, throwOnMutationError } from "../../../shared/supabase/query.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, throwOnMutationError } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { parseEnvContent } from "../../../shared/env/parse-env.js";
 
@@ -16,7 +16,7 @@ export async function hasEnvFile(params: {
   projectId: string;
 }): Promise<boolean> {
   const { tenantId, projectId } = params;
-  const { count } = await supabaseAdmin
+  const { count } = await dbClient
     .from("project_env_files")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", tenantId)
@@ -33,7 +33,7 @@ export async function getMaskedEnv(params: {
 }): Promise<{ content: string; exists: boolean }> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("project_env_files")
     .select("encrypted_content, iv, auth_tag")
     .eq("organization_id", tenantId)
@@ -75,7 +75,7 @@ export async function revealEnv(params: {
 }): Promise<{ content: string; exists: boolean }> {
   const { tenantId, projectId } = params;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("project_env_files")
     .select("encrypted_content, iv, auth_tag")
     .eq("organization_id", tenantId)
@@ -110,7 +110,7 @@ export async function saveEnv(params: {
 
   const { encrypted, iv, authTag } = encrypt(content);
 
-  const { data: existing } = await supabaseAdmin
+  const { data: existing } = await dbClient
     .from("project_env_files")
     .select("id")
     .eq("organization_id", tenantId)
@@ -118,7 +118,7 @@ export async function saveEnv(params: {
     .maybeSingle();
 
   if (existing) {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from("project_env_files")
       .update({
         encrypted_content: encrypted,
@@ -129,7 +129,7 @@ export async function saveEnv(params: {
       .eq("id", existing.id);
     throwOnMutationError(error, EnvError, { internalMsg: "Failed to save environment file" });
   } else {
-    const { error } = await supabaseAdmin
+    const { error } = await dbClient
       .from("project_env_files")
       .insert({
         organization_id: tenantId,
@@ -150,7 +150,7 @@ export async function deleteEnv(params: {
   projectId: string;
 }): Promise<void> {
   const { tenantId, projectId } = params;
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("project_env_files")
     .delete()
     .eq("organization_id", tenantId)

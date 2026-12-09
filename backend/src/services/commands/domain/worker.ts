@@ -16,7 +16,7 @@
 
 import { createWorker, COMMAND_EXEC_QUEUE } from "../../../shared/database/queue.js";
 import { getCfn, getEc2 } from "../../../lib/aws-sdk.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { logger } from "../../../shared/logger.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { nowIso } from "../../../shared/utils/time.js";
@@ -451,7 +451,7 @@ async function updateCommandStatus(
     ? `... [truncated] ...\n${output.slice(-maxLen)}`
     : output;
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("commands")
     .update({
       status,

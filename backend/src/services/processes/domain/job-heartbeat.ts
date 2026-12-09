@@ -11,7 +11,7 @@ import {
   deleteHeartbeat,
   setHeartbeatWaiting,
 } from "../../../shared/service-clients/heartbeats.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { logger } from "../../../shared/logger.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import type { ScheduledJobRow } from "../schemas.js";
@@ -86,7 +86,7 @@ export async function syncJobHeartbeat(job: ScheduledJobRow, frequencyChanged: b
   }
   if (heartbeatUrl === job.heartbeat_url) return job;
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scheduled_jobs")
     .update({ heartbeat_url: heartbeatUrl })
     .eq("id", job.id)
@@ -105,7 +105,7 @@ export async function listJobsOwningHeartbeats(
   tenantId: string,
   projectId: string,
 ): Promise<Map<string, { id: string; name: string }>> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scheduled_jobs")
     .select("id,name,heartbeat_url")
     .eq("organization_id", tenantId)
@@ -130,7 +130,7 @@ export async function findJobOwningHeartbeat(
   heartbeatId: string,
 ): Promise<{ id: string; name: string } | null> {
   // heartbeatId is a validated UUID (route schema), so it carries no LIKE wildcards.
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scheduled_jobs")
     .select("id,name")
     .eq("organization_id", tenantId)

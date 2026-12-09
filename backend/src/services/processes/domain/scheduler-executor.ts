@@ -15,8 +15,8 @@ import type { ScheduledJobRow } from "../schemas.js";
 import { FREQUENCY_TO_CRON, SAFE_CRON_USER, installCronScript, isValidCronExpression, removeCronScript } from "./scripts.js";
 import { jobCronCommand, pauseJobHeartbeat } from "./job-heartbeat.js";
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-const db = supabaseAdmin;
+import { dbClient } from "../../../shared/database/client.js";
+const db = dbClient;
 
 /** Validate the user field to prevent injection. */
 function assertSafeUser(user: string): void {

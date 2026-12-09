@@ -6,7 +6,7 @@
  * from the commands service (resolveExecutionTarget + executeCommand).
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { logger } from "../../../shared/logger.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { nowIso } from "../../../shared/utils/time.js";
@@ -15,7 +15,7 @@ import { ProcessesError } from "./processes.js";
 import type { BackgroundProcessRow } from "../schemas.js";
 import { processLogsScript, startProcessScript, stopProcessScript } from "./scripts.js";
 
-const db = supabaseAdmin;
+const db = dbClient;
 
 /**
  * Fetch a process row and assert it belongs to the given tenant + project.

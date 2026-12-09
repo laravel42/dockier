@@ -23,8 +23,8 @@ vi.mock("../../../shared/config.js", () => ({
 
 const mockFrom = vi.fn();
 
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (...args: unknown[]) => mockFrom(...args),
   },
 }));

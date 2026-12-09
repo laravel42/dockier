@@ -13,7 +13,7 @@
  */
 
 import { readEncryptedOr } from "../auth/crypto.js";
-import { supabaseAdmin } from "../supabase/client.js";
+import { dbClient } from "../database/client.js";
 import { logger } from "../logger.js";
 import { withRetry } from "../utils/retry.js";
 
@@ -51,7 +51,7 @@ export async function getGitConnectionCredentials(connectionId: string, tenantId
   try {
     const data = await withRetry(
       async () => {
-        const result = await supabaseAdmin
+        const result = await dbClient
           .from("git_connections")
           .select("provider, personal_token, personal_token_encrypted, endpoint")
           .eq("id", connectionId)

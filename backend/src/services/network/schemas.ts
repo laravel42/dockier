@@ -67,7 +67,7 @@ export const createRedirectRuleBodySchema = z.object({
 
 // ─── DB Row Types ───
 
-import type { TableRow } from "../../shared/supabase/types.js";
+import type { TableRow } from "../../shared/database/types.js";
 
 export type SecurityRuleRow = TableRow<"security_rules">;
 

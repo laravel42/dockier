@@ -8,7 +8,7 @@
  * and `deployTarget`, so the precedent is established.
  */
 
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { logger } from "../../../shared/logger.js";
 import { normalizeHost } from "./static/apex.js";
 
@@ -18,7 +18,7 @@ async function readSettings(
   projectId: string,
   tenantId: string,
 ): Promise<{ ok: boolean; settings: Record<string, unknown> }> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("projects")
     .select("settings")
     .eq("id", projectId)
@@ -61,7 +61,7 @@ async function writeAckList(
 
   const next = mutate(ackList(read.settings));
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("projects")
     .update({ settings: { ...read.settings, [SETTINGS_KEY]: next } })
     .eq("id", projectId)

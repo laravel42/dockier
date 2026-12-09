@@ -10,8 +10,8 @@ import { PERMISSIONS } from "../../../shared/permissions/constants.js";
 
 vi.mock("../../../shared/config.js", () => ({ env: createTestEnv() }));
 const mockFrom = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: (...a: unknown[]) => mockFrom(...a), auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() } },
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: { from: (...a: unknown[]) => mockFrom(...a), auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() } },
 }));
 const commands = vi.hoisted(() => ({ runCommand: vi.fn(), listCommands: vi.fn(), getCommand: vi.fn(), deleteCommand: vi.fn() }));
 vi.mock("../domain/commands.js", async (orig) => ({ ...(await orig<Record<string, unknown>>()), ...commands }));

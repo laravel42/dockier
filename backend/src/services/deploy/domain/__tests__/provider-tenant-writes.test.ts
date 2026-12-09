@@ -11,8 +11,8 @@ vi.mock("../../../../lib/provider-credentials.js", () => ({ hasUsableCredential:
 
 const writes: Array<{ table: string; op: string; filters: Array<[string, unknown]> }> = [];
 const providerRow = { id: "prov-1", organization_id: "org-1", provider: "aws", label: "L", region: "us-east-1", created_at: "x", credentials: {}, credentials_encrypted: null };
-vi.mock("../../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (table: string) => {
       const entry = { table, op: "select", filters: [] as Array<[string, unknown]> };
       const chain: Record<string, unknown> = {

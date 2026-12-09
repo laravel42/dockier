@@ -1,4 +1,4 @@
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { resolveProjectRunner, readDokployContainerLogs } from "../../../shared/service-clients/command-execution.js";

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { throwOnError } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { throwOnError } from "../../../shared/database/query.js";
 import { CodeAnalysisError } from "./scans.js";
 
 /** Stable UUID per rule_id — satisfies API schema (z.uuid()). */
@@ -285,9 +285,9 @@ export const DEFAULT_SYSTEM_CUSTOM_RULES: SystemCustomRuleSeed[] = [
 /** Remove legacy system rule rows with non-UUID ids. */
 async function removeObsoleteSystemRules(): Promise<void> {
   const filters = [
-    supabaseAdmin.from("custom_rules").delete().eq("organization_id", "").like("rule_id", "custom.security.%"),
-    supabaseAdmin.from("custom_rules").delete().eq("organization_id", "").like("id", "c0000001-%"),
-    supabaseAdmin.from("custom_rules").delete().eq("organization_id", "").like("id", "seed-%"),
+    dbClient.from("custom_rules").delete().eq("organization_id", "").like("rule_id", "custom.security.%"),
+    dbClient.from("custom_rules").delete().eq("organization_id", "").like("id", "c0000001-%"),
+    dbClient.from("custom_rules").delete().eq("organization_id", "").like("id", "seed-%"),
   ];
 
   for (const query of filters) {
@@ -323,7 +323,7 @@ export async function seedCustomRules(): Promise<void> {
   // Safe because nothing else writes a system row — a tenant's on/off goes to
   // rule_overrides (see updateCustomRule). created_at is omitted so the update
   // leaves it alone and the insert takes the column default.
-  const { error } = await supabaseAdmin.from("custom_rules").upsert(rows, { onConflict: "id" });
+  const { error } = await dbClient.from("custom_rules").upsert(rows, { onConflict: "id" });
 
   throwOnError(error, CodeAnalysisError, { internalMsg: "Failed to seed system custom rules" });
 }

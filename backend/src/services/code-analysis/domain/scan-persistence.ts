@@ -7,8 +7,8 @@
 
 import { randomUUID } from "node:crypto";
 import { logger as obsLogger } from "../../../shared/logger.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import type { Json, TableInsert } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import type { Json, TableInsert } from "../../../shared/database/types.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { withRetry } from "../../../shared/utils/retry.js";
 import { nowIso } from "../../../shared/utils/time.js";
@@ -65,7 +65,7 @@ type FindingRow = TableInsert<"findings">;
 async function insertOnce(rows: FindingRow[], attempts: number): Promise<void> {
   await withRetry(
     async () => {
-      const { error } = await supabaseAdmin.from("findings").insert(rows);
+      const { error } = await dbClient.from("findings").insert(rows);
       if (error) throw new Error(error.message);
     },
     {
@@ -116,7 +116,7 @@ export async function persistFindings(
   tenantId: string,
   findings: ScanFindingInput[],
 ): Promise<void> {
-  const { error: deleteError } = await supabaseAdmin.from("findings").delete().eq("scan_id", scanId);
+  const { error: deleteError } = await dbClient.from("findings").delete().eq("scan_id", scanId);
   if (deleteError) {
     throw new Error(
       `Failed to delete existing findings: ${describeDbError(deleteError.message, "while clearing previous findings")}`,
@@ -166,7 +166,7 @@ export async function markScanFailed(
   message: string,
   extra: { cancelled?: boolean } = {},
 ): Promise<void> {
-  const { data } = await supabaseAdmin
+  const { data } = await dbClient
     .from("scans")
     .select("summary")
     .eq("id", scanId)
@@ -184,7 +184,7 @@ export async function markScanFailed(
   };
   // The status filter is the guard: it stops this from deleting the findings of
   // a scan that completed, and makes a check-then-write by the caller unneeded.
-  const { data: updated, error } = await supabaseAdmin
+  const { data: updated, error } = await dbClient
     .from("scans")
     .update({
       status: "failed",
@@ -202,7 +202,7 @@ export async function markScanFailed(
   if (!updated) return;
 
   // A new run gets a new scan id, so nothing else would reclaim these rows.
-  const { error: cleanupError } = await supabaseAdmin.from("findings").delete().eq("scan_id", scanId);
+  const { error: cleanupError } = await dbClient.from("findings").delete().eq("scan_id", scanId);
   if (cleanupError) {
     obsLogger.warn({ err: cleanupError.message }, `[scan] Could not clear partial findings of failed scan ${scanId}`);
   }
@@ -221,7 +221,7 @@ export async function markScanCompleted(
   summary: Record<string, unknown>,
   commitSha: string,
 ): Promise<boolean> {
-  const { data: completed, error } = await supabaseAdmin
+  const { data: completed, error } = await dbClient
     .from("scans")
     .update({
       status: "completed",
@@ -238,6 +238,6 @@ export async function markScanCompleted(
 
   // shortcut: a re-run of the same scan id while an old run lives on also passes the guard. The owner's poll keeps a live run "running", so that needs the owner SIGKILLed with its child blocked; a per-run token would close it.
   obsLogger.warn(`[scan] Scan ${scanId} is no longer running; discarding this run's result`);
-  await supabaseAdmin.from("findings").delete().eq("scan_id", scanId);
+  await dbClient.from("findings").delete().eq("scan_id", scanId);
   return false;
 }

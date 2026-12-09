@@ -1,7 +1,7 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery } from "../../../shared/supabase/query.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery } from "../../../shared/database/query.js";
+import type { Json } from "../../../shared/database/types.js";
 
 export const BillingError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal">("BillingError");
 export type BillingError = InstanceType<typeof BillingError>;
@@ -52,7 +52,7 @@ function normalizeBilling(raw: unknown): BillingDetails {
 }
 
 export async function getBillingDetails(tenantId: string): Promise<BillingDetails> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("organizations")
     .select("billing")
     .eq("id", tenantId)
@@ -67,7 +67,7 @@ export async function getBillingDetails(tenantId: string): Promise<BillingDetail
 }
 
 export async function updateBillingDetails(tenantId: string, details: BillingDetails): Promise<BillingDetails> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("organizations")
     .update({ billing: details as unknown as Json })
     .eq("id", tenantId)

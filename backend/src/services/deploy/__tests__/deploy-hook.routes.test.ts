@@ -27,8 +27,8 @@ vi.mock("../../../shared/config.js", () => ({
 }));
 
 const mockFrom = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (...args: unknown[]) => mockFrom(...args),
     auth: { signInWithOtp: vi.fn(), verifyOtp: vi.fn() },
   },
@@ -53,7 +53,7 @@ vi.mock("../domain/worker.js", () => ({
 const PROJECT_ID = "c9d0e1f2-9012-4234-abcd-999999999999";
 const STORED_TOKEN = generateDeployHookToken();
 
-/** Point `supabaseAdmin.from("projects")` at a single project row. */
+/** Point `dbClient.from("projects")` at a single project row. */
 function stubProject(settings: Record<string, unknown> | null) {
   mockFrom.mockImplementation(() => ({
     select: vi.fn().mockReturnThis(),

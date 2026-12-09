@@ -13,8 +13,8 @@ vi.mock("../config.js", () => ({
   env: createTestEnv(),
 }));
 
-vi.mock("../supabase/client.js", () => ({
-  supabaseAdmin: { from: vi.fn() },
+vi.mock("../database/client.js", () => ({
+  dbClient: { from: vi.fn() },
 }));
 
 import {

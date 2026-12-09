@@ -3,7 +3,7 @@
  */
 
 import { createWorker, SECURITY_SCAN_QUEUE } from "../../../shared/database/queue.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { dbClient } from "../../../shared/database/client.js";
 import { runScanInSubprocess } from "./run-scan-subprocess.js";
 import { failScanIfStillRunning, type RunScanOptions } from "./scan-worker.js";
 import { parseSummary } from "./mappers.js";
@@ -12,7 +12,7 @@ import { ScanCancelledError, isScanCancelRequested, markScanCancelled, pollRunni
 async function resolveScanJobError(scanId: string, err: unknown): Promise<Error> {
   await failScanIfStillRunning(scanId, err);
 
-  const { data } = await supabaseAdmin.from("scans").select("status, summary").eq("id", scanId).single();
+  const { data } = await dbClient.from("scans").select("status, summary").eq("id", scanId).single();
   const summary = parseSummary(data?.summary);
   if (data?.status === "failed" && summary.error) {
     return new Error(summary.error);

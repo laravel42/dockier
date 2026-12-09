@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
+import { dbClient } from "../../../../shared/database/client.js";
 import { toGcpServiceAccountKey } from "../../../../lib/provider-credentials.js";
 import {
   GcpClient,
@@ -26,7 +26,7 @@ import type {
 } from "./types.js";
 import { getErrMsg } from "../../../../shared/utils/error-message.js";
 
-const db = supabaseAdmin;
+const db = dbClient;
 
 /**
  * GCP Compute Engine (VPS) adapter.

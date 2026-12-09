@@ -8,8 +8,8 @@
  * deployment record's status.
  */
 
-import { supabaseAdmin } from "../../../../shared/supabase/client.js";
-import { selectAllRows } from "../../../../shared/supabase/query.js";
+import { dbClient } from "../../../../shared/database/client.js";
+import { selectAllRows } from "../../../../shared/database/query.js";
 import { logger } from "../../../../shared/logger.js";
 import { emit } from "../../../../shared/events.js";
 import { getErrMsg } from "../../../../shared/utils/error-message.js";
@@ -70,7 +70,7 @@ export async function resolveProjectStacks(projectId: string, tenantId: string):
   // Every row, not the first 1000: a stack seen only in older deployments would
   // otherwise never be torn down and would keep billing on the user's cloud account.
   const { data, error } = await selectAllRows(() =>
-    supabaseAdmin
+    dbClient
       .from("deployments")
       .select("id,provider_id,deploy_strategy,repo,tofu_script,infra,status")
       .eq("project_id", projectId)
@@ -218,7 +218,7 @@ export async function destroyStack(resolved: ResolvedStack): Promise<DestroyResu
 type InfraState = "none" | "live" | "torn_down";
 
 async function setProjectInfraState(projectId: string, tenantId: string, state: InfraState): Promise<void> {
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("projects")
     .update({ infra_state: state })
     .eq("id", projectId)
@@ -235,7 +235,7 @@ async function setProjectInfraState(projectId: string, tenantId: string, state: 
  */
 export async function markProjectInfraLive(projectId: string | null | undefined, tenantId: string): Promise<void> {
   if (!projectId || !tenantId) return;
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("projects")
     .update({ infra_state: "live" })
     .eq("id", projectId)
@@ -288,7 +288,7 @@ export interface TeardownDeps {
  */
 async function projectLabel(projectId: string, tenantId: string): Promise<string> {
   try {
-    const { data } = await supabaseAdmin
+    const { data } = await dbClient
       .from("projects")
       .select("name")
       .eq("id", projectId)

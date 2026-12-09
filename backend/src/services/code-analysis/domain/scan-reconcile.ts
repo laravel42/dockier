@@ -1,5 +1,5 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import type { Json } from "../../../shared/database/types.js";
 import { defaultSummary, parseSummary } from "./mappers.js";
 import { broadcastScanStatus } from "./scan-progress.js";
 import { logger } from "../../../shared/logger.js";
@@ -40,7 +40,7 @@ async function failStaleScan(scanId: string, message: string): Promise<void> {
     error: message,
   };
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("scans")
     .update({
       status: "failed",
@@ -60,7 +60,7 @@ async function failStaleScan(scanId: string, message: string): Promise<void> {
 }
 
 export async function reconcileStaleScanById(scanId: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scans")
     .select("id,status,updated_at,summary")
     .eq("id", scanId)
@@ -73,7 +73,7 @@ export async function reconcileStaleScanById(scanId: string): Promise<boolean> {
 }
 
 export async function reconcileAllStaleScans(): Promise<number> {
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("scans")
     .select("id,status,updated_at,summary")
     .in("status", ["running", "pending"]);

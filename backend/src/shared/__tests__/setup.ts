@@ -10,7 +10,7 @@ process.env.LOG_LEVEL ??= "silent";
  * and accumulate state across test files.
  *
  * NOTE: Permission cache cleanup is handled by individual test files
- * because the authorization module imports supabaseAdmin which requires
+ * because the authorization module imports dbClient which requires
  * config mocking. The rate limiter module is self-contained and can
  * be imported safely without config initialization.
  *

@@ -21,7 +21,7 @@ import { getConnectionForTenant } from "./connections.js";
 import { getHeadCommitSha, runRepoAnalysis } from "./analysis.js";
 import { writeAnalysisCache } from "./cache.js";
 import { parseRepositoryRef } from "./repo-ref.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import type { Json } from "../../../shared/database/types.js";
 
 export interface RepoAnalysisJobInput {
   tenantId: string;

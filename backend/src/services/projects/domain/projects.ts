@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, normalizePagination, paginatedRows } from "../../../shared/supabase/query.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, normalizePagination, paginatedRows } from "../../../shared/database/query.js";
 import { nowIso } from "../../../shared/utils/time.js";
-import type { Database } from "../../../shared/supabase/types.js";
-import type { Json } from "../../../shared/supabase/types.js";
+import type { Database } from "../../../shared/database/types.js";
+import type { Json } from "../../../shared/database/types.js";
 import { postgrestIlikeContains } from "../../../shared/http/security.js";
 import { generateDeployHookToken } from "../../deploy/domain/deploy-hook.js";
 import { rowToProject } from "./mappers.js";
@@ -66,14 +66,14 @@ async function latestCommitByProject(tenantId: string, projectIds?: string[]): P
   // for duplicates, or a sensible default when no filter is applied.
   const maxRows = projectIds ? projectIds.length * 2 : 200;
 
-  let deployQuery = supabaseAdmin
+  let deployQuery = dbClient
     .from("deployments")
     .select("project_id,commit_hash,updated_at")
     .eq("organization_id", tenantId)
     .neq("commit_hash", "")
     .order("updated_at", { ascending: false })
     .limit(maxRows);
-  let scanQuery = supabaseAdmin
+  let scanQuery = dbClient
     .from("scans")
     .select("project_id,commit_sha,updated_at")
     .eq("organization_id", tenantId)
@@ -168,7 +168,7 @@ export async function createProject(params: CreateProjectParams) {
     settings: withDeployHookToken(params.settings ?? {}) as unknown as Json,
     created_at: now,
   };
-  const { error } = await supabaseAdmin.from("projects").insert(payload);
+  const { error } = await dbClient.from("projects").insert(payload);
   throwOnError(error, ProjectsError, {
     internalMsg: "Failed to create project",
     duplicateMsg: "A project with this name already exists",
@@ -192,7 +192,7 @@ export async function createProject(params: CreateProjectParams) {
  */
 async function latestCommitForProject(tenantId: string, projectId: string): Promise<string> {
   const [deployRes, scanRes] = await Promise.all([
-    supabaseAdmin
+    dbClient
       .from("deployments")
       .select("commit_hash,updated_at")
       .eq("organization_id", tenantId)
@@ -201,7 +201,7 @@ async function latestCommitForProject(tenantId: string, projectId: string): Prom
       .order("updated_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    supabaseAdmin
+    dbClient
       .from("scans")
       .select("commit_sha,updated_at")
       .eq("organization_id", tenantId)
@@ -220,7 +220,7 @@ async function latestCommitForProject(tenantId: string, projectId: string): Prom
 
 export async function getProject(projectId: string, tenantId: string) {
   const [projectResult, commit] = await Promise.all([
-    supabaseAdmin
+    dbClient
       .from("projects")
       .select(PROJECT_COLUMNS)
       .eq("id", projectId)
@@ -241,7 +241,7 @@ export async function listProjects(
 ) {
   const { limit, offset } = normalizePagination({ limit: params?.limit ?? 50, offset: params?.offset });
 
-  let query = supabaseAdmin
+  let query = dbClient
     .from("projects")
     .select(PROJECT_COLUMNS, { count: "exact" })
     .eq("organization_id", tenantId)
@@ -291,7 +291,7 @@ export async function updateProject(params: UpdateProjectParams) {
   const { projectId, tenantId } = params;
 
   // Verify project exists and belongs to tenant
-  const { data: existing, error: existingError } = await supabaseAdmin
+  const { data: existing, error: existingError } = await dbClient
     .from("projects")
     .select("organization_id,config,settings")
     .eq("id", projectId)
@@ -337,7 +337,7 @@ export async function updateProject(params: UpdateProjectParams) {
     updates.settings = withDeployHookToken({ ...existingSettings, ...params.settings }) as unknown as Json;
   }
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("projects")
     .update(updates)
     .eq("id", projectId)
@@ -355,7 +355,7 @@ export async function updateProject(params: UpdateProjectParams) {
 export async function deleteProject(projectId: string, tenantId: string) {
   // Verify the project exists and belongs to the tenant before we do any
   // (potentially slow) infrastructure teardown.
-  const { data: existing, error: findError } = await supabaseAdmin
+  const { data: existing, error: findError } = await dbClient
     .from("projects")
     .select("id,infra_state")
     .eq("id", projectId)
@@ -371,7 +371,7 @@ export async function deleteProject(projectId: string, tenantId: string) {
   // Never block deletion on teardown failure — surface it in logs instead.
   await teardownProjectInfraSafely(projectId, tenantId, (existing as { infra_state?: string }).infra_state);
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("projects")
     .delete()
     .eq("id", projectId)
