@@ -19,12 +19,6 @@ export const authApi = {
       headers: { Authorization: "" },
     }),
 
-  passwordLogin: (data: { email: string; password: string }) =>
-    request<AuthSessionResponse>("/auth/password/login", {
-      method: "POST",
-      body: JSON.stringify(data),
-      headers: { Authorization: "" },
-    }),
 
   startRegistration: (data: { email: string; displayName: string; tenantName?: string }) =>
     request<{ success: true; message: string }>("/auth/register/start", {
@@ -60,6 +54,25 @@ export const authApi = {
     request<AuthSessionResponse | TwoFactorChallengeResponse>("/auth/passwordless/verify", {
       method: "POST",
       body: JSON.stringify(data),
+      headers: { Authorization: "" },
+    }),
+  /**
+   * Trade a Neon Auth token for this app's tenant session.
+   *
+   * Neon Auth proves the identity; this issues the session. Its own token cannot
+   * serve as one — 15 minutes, no `tenantId` claim — so it is exchanged once here
+   * and then discarded. May answer with a 2FA challenge, exactly like the email
+   * code path, because the second factor gates OUR token and Neon has no MFA.
+   */
+  exchangeNeonToken: (data: { token: string; tenantSlug?: string; tenantName?: string }) =>
+    request<AuthSessionResponse | TwoFactorChallengeResponse>("/auth/neon/exchange", {
+      method: "POST",
+      body: JSON.stringify(data),
+      headers: { Authorization: "" },
+    }),
+  /** Whether this server offers sign-in with Neon Auth, and the auth server URL. */
+  neonConfig: () =>
+    request<{ enabled: boolean; baseUrl: string | null }>("/auth/neon/config", {
       headers: { Authorization: "" },
     }),
   /** Second sign-in step for 2FA accounts: an authenticator code or a recovery code. */

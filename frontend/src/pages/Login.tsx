@@ -7,20 +7,17 @@ import { usePermissions } from "../context/PermissionsContext";
 import Alert from "../components/ui/Alert";
 import AuthLayout from "../components/AuthLayout";
 import { InputWithLabel } from "../components/ui/fields";
-import { PasswordInput } from "../components/ui/fields/PasswordInput";
 import { btnLink } from "../utils/styles";
 import Button from "../components/ui/Button";
 import { getErrorMessage } from "../utils/errors";
 
 export default function Login() {
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [otpToken, setOtpToken] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   // Set once the email code is accepted for an account with 2FA.
   const [challengeToken, setChallengeToken] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
-  const [loginMode, setLoginMode] = useState<"otp" | "password">("otp");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -43,12 +40,7 @@ export default function Login() {
     setNotice("");
     setLoading(true);
     try {
-      if (loginMode === "password") {
-        const res = await authApi.passwordLogin({ email, password });
-        login(res.session.token, res.session.userId);
-        await refreshPermissions();
-        navigate("/projects");
-      } else if (challengeToken) {
+      if (challengeToken) {
         const res = await authApi.verify2FA({ challengeToken, code: twoFactorCode });
         login(res.session.token, res.session.userId);
         await refreshPermissions();
@@ -57,16 +49,20 @@ export default function Login() {
         if (cooldownSeconds > 0) {
           throw new Error(`Please wait ${cooldownSeconds}s before requesting another code.`);
         }
-        const res = await authApi.startPasswordless({ email });
+        // Neon Auth sends the code, so this app no longer needs a mail provider
+        // for sign-in. It answers the same for an address with no account.
+        const { sendEmailCode } = await import("../services/neon-auth");
+        await sendEmailCode(email);
         setOtpSent(true);
-        setNotice(res.message);
+        setNotice("If that email has an account, a sign-in code is on its way.");
         setCooldownSeconds(60);
       } else {
-        const res = await authApi.verifyPasswordless({
-          email,
-          token: otpToken,
-          type: "email",
-        });
+        // The code proves the address; the exchange turns Neon's 15-minute token
+        // into this app's tenant token and drops it. A 2FA account gets a
+        // challenge back instead of a session.
+        const { signInWithEmailCode } = await import("../services/neon-auth");
+        const token = await signInWithEmailCode(email, otpToken);
+        const res = await authApi.exchangeNeonToken({ token });
         if ("twoFactorRequired" in res) {
           setChallengeToken(res.challengeToken);
           return;
@@ -90,7 +86,6 @@ export default function Login() {
     setOtpToken("");
     setChallengeToken("");
     setTwoFactorCode("");
-    setPassword("");
     setError("");
     setNotice("");
   };
@@ -124,11 +119,9 @@ export default function Login() {
     <AuthLayout>
       <h1 className="font-display font-semibold text-foreground">Welcome back</h1>
       <p className="mt-1 mb-6 text-sm text-muted-foreground">
-        {loginMode === "password"
-          ? "Sign in with your email and password"
-          : challengeToken
-            ? "Enter the code from your authenticator app, or a recovery code"
-            : otpSent
+        {challengeToken
+          ? "Enter the code from your authenticator app, or a recovery code"
+          : otpSent
             ? "Enter the code sent to your email"
             : "Sign in with a secure email code"}
       </p>
@@ -139,24 +132,22 @@ export default function Login() {
       <form onSubmit={handleSubmit} className="space-y-5">
         <InputWithLabel
           id="email"
+          name="email"
           label="Email"
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required
-          disabled={otpSent && loginMode === "otp"}
+          disabled={otpSent}
+          // `username`, not `email`: that is the value password managers in
+          // modern browsers recognise for the identifier of a sign-in form, and
+          // without it they will not offer the saved credential at all.
+          autoComplete="username"
+          // An address is an identifier, not prose. Left to itself the browser
+          // will happily "correct" it into one the account does not match.
+          spellCheck={false}
         />
-        {loginMode === "password" && (
-          <PasswordInput
-            id="password"
-            label="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            autoComplete="current-password"
-          />
-        )}
-        {loginMode === "otp" && challengeToken && (
+        {challengeToken && (
           <InputWithLabel
             id="two-factor-code"
             label="Authentication code"
@@ -170,7 +161,7 @@ export default function Login() {
             autoComplete="one-time-code"
           />
         )}
-        {loginMode === "otp" && otpSent && !challengeToken && (
+        {otpSent && !challengeToken && (
           <InputWithLabel
             id="otp-token"
             label="Email code"
@@ -188,38 +179,23 @@ export default function Login() {
           variant="primary"
           size="lg"
           className="w-full"
-          disabled={loading || (loginMode === "otp" && !otpSent && cooldownSeconds > 0)}
+          disabled={loading || (!otpSent && cooldownSeconds > 0)}
         >
           {loading
             ? "Please wait..."
-            : loginMode === "password"
-              ? "Sign in"
-              : otpSent
-                ? "Verify and sign in"
-                : cooldownSeconds > 0
-                  ? `Retry in ${cooldownSeconds}s`
-                  : "Send sign-in code"}
+            : otpSent
+              ? "Verify and sign in"
+              : cooldownSeconds > 0
+                ? `Retry in ${cooldownSeconds}s`
+                : "Send sign-in code"}
         </Button>
-        {loginMode === "otp" && otpSent && (
+        {otpSent && (
           <Button variant="outline" size="lg" className="w-full" onClick={resetFlow}>
             Use a different email
           </Button>
         )}
       </form>
 
-      {demoLoginEnabled && (
-        <div className="mt-4 flex items-center gap-3">
-          <Button
-            variant="link"
-            onClick={() => {
-              setLoginMode(loginMode === "otp" ? "password" : "otp");
-              resetFlow();
-            }}
-          >
-            {loginMode === "otp" ? "Sign in with password" : "Sign in with email code"}
-          </Button>
-        </div>
-      )}
       {demoLoginEnabled && (
       <Button
         variant="outline"
