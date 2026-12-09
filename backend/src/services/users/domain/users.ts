@@ -1,6 +1,5 @@
 import { dbClient } from "../../../shared/database/client.js";
 import { randomUUID } from "node:crypto";
-import { hash } from "bcryptjs";
 import { createDomainErrorClass } from "../../../shared/database/errors.js";
 import { throwOnError, unwrapQuery, normalizePagination, type PostgrestError } from "../../../shared/database/query.js";
 import type { Database } from "../../../shared/database/types.js";
@@ -13,14 +12,11 @@ import { validateRoleAssignment, assignRoleToUser, updateUserRole } from "./role
 export const UsersError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal">("UsersError");
 export type UsersError = InstanceType<typeof UsersError>;
 
-/** Matches services/network/domain/network.ts, the other bcrypt caller here. */
-const BCRYPT_ROUNDS = 10;
 
 export interface CreateUserParams {
   tenantId: string;
   email: string;
   name: string;
-  password?: string;
   country?: string;
   language?: string;
   timezone?: string;
@@ -29,7 +25,7 @@ export interface CreateUserParams {
 }
 
 export async function createUser(params: CreateUserParams) {
-  const { tenantId, email, name, password, country, language, timezone, roleId, resolvedAuth } = params;
+  const { tenantId, email, name, country, language, timezone, roleId, resolvedAuth } = params;
   if (!tenantId) throw new UsersError("Tenant ID is required", "bad_request");
 
   // Validate the role upfront, so a rejected assignment cannot leave a user record behind.
@@ -53,9 +49,11 @@ export async function createUser(params: CreateUserParams) {
     email: email.trim().toLowerCase(),
     name,
     organization_id: tenantId,
-    // An administrator creating an account does not have to set a password: sign-in
-    // is the email code. The column stays for the development-only password route.
-    password_hash: password ? await hash(password, BCRYPT_ROUNDS) : null,
+    // Always NULL. Credentials live in Neon Auth, which this route cannot write
+    // to, so a password set here could not sign in anywhere — the admin form used
+    // to offer one and hand the user a string that never worked. The column stays
+    // for the development-only password route, written only by `seed-admin`.
+    password_hash: null,
     country: country ?? "",
     language: language ?? "en",
     timezone: timezone ?? "UTC",

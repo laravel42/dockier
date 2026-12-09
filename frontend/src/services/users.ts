@@ -32,7 +32,7 @@ export const usersApi = {
       createdAt: string;
     }>(`/users/${userId}`),
 
-  create: (data: { email: string; name: string; password?: string; country?: string; language?: string; timezone?: string; roleId?: string }) =>
+  create: (data: { email: string; name: string; country?: string; language?: string; timezone?: string; roleId?: string }) =>
     request<{ id: string; email: string; name: string }>("/users", { method: "POST", body: JSON.stringify(data) }),
 
   update: (userId: string, data: { name?: string; avatarUrl?: string; country?: string; language?: string; timezone?: string; roleId?: string }) =>

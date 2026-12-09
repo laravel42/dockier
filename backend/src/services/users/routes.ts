@@ -30,7 +30,6 @@ export async function registerUsersRoutes(app: FastifyInstance) {
         body: z.object({
           email: z.email(),
           name: z.string().min(1),
-          password: z.string().min(8).optional(),
           country: z.string().optional(),
           language: z.string().optional(),
           timezone: z.string().optional(),

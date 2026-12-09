@@ -5,8 +5,7 @@ import ConfirmModal from "@/components/ConfirmModal";
 import SettingsModalFooter from "@/components/SettingsModalFooter";
 import { SettingsField, SettingsTextField } from "@/components/SettingsField";
 import { Combobox } from "@/components/ui/Combobox";
-import { labelCls, settingsBadgeCls, settingsCardCls, settingsCardGridCls, settingsCardInteractiveCls, typeCardDateCls } from "@/utils/styles";
-import { Input } from "@/components/ui/Input";
+import { settingsBadgeCls, settingsCardCls, settingsCardGridCls, settingsCardInteractiveCls, typeCardDateCls } from "@/utils/styles";
 import Button from "@/components/ui/Button";
 import { formatCardDateTime } from "@/utils/formatCardDate";
 import PageError, { EmptyMessage } from "@/components/ui/PageError";
@@ -16,8 +15,7 @@ import { useToast } from "@/context/useToast";
 import { useAuth } from "@/context/AuthContext";
 import { usePermissions } from "@/context/PermissionsContext";
 import { useAsyncData } from "@/hooks/useAsyncData";
-import { useCopyToClipboard } from "@/hooks/useCopyToClipboard";
-import { CheckIcon, ClipboardIcon, EyeIcon, EyeOffIcon, UserRoundPlusIcon } from "lucide-react";
+import { UserRoundPlusIcon } from "lucide-react";
 import { clickableProps } from "@/utils/a11y";
 import { SettingsCardGridSkeleton } from "../components/SettingsSkeletons";
 
@@ -76,7 +74,6 @@ const timezoneOptions = Object.keys(tzToCountry)
   .map((tz) => ({ value: tz, label: tz.replace(/_/g, " ") }));
 
 // Passwords are credentials: CSPRNG, not Math.random. Modulo bias is ~1e-8 for n < 64.
-const randomInt = (n: number) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 
 export default function UsersTab() {
   const fid = useId();
@@ -91,11 +88,7 @@ export default function UsersTab() {
   const users = data?.users ?? [];
   const roles = data?.roles ?? [];
   const [showInvite, setShowInvite] = useState(false);
-  const [inviteForm, setInviteForm] = useState({ email: "", name: "", password: "", language: "en", timezone: "", roleId: "" });
-  const [showPassword, setShowPassword] = useState(false);
-  const [passwordGenerated, setPasswordGenerated] = useState(false);
-  // Keyed on the password itself, so regenerating drops a stale acknowledgement.
-  const { copied: copiedPassword, copy: copyPassword } = useCopyToClipboard();
+  const [inviteForm, setInviteForm] = useState({ email: "", name: "", language: "en", timezone: "", roleId: "" });
   const [inviting, setInviting] = useState(false);
   const [inviteError, setInviteError] = useState("");
   const [editUser, setEditUser] = useState<UserItem | null>(null);
@@ -106,40 +99,8 @@ export default function UsersTab() {
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const generatePassword = () => {
-    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*";
-    let pw = "";
-    // Ensure at least one of each required type
-    pw += "ABCDEFGHJKLMNPQRSTUVWXYZ"[randomInt(24)];
-    pw += "abcdefghijkmnpqrstuvwxyz"[randomInt(23)];
-    pw += "23456789"[randomInt(8)];
-    pw += "!@#$%&*"[randomInt(7)];
-    for (let i = 4; i < 16; i++) pw += chars[randomInt(chars.length)];
-    // Shuffle
-    const arr = pw.split("");
-    for (let i = arr.length - 1; i > 0; i--) { const j = randomInt(i + 1); [arr[i], arr[j]] = [arr[j], arr[i]]; }
-    setInviteForm(f => ({ ...f, password: arr.join("") }));
-    setShowPassword(true);
-    setPasswordGenerated(true);
-  };
-
-  const copyGeneratedPassword = () => {
-    if (!inviteForm.password) return;
-    return copyPassword(inviteForm.password);
-  };
-
-  const passwordChecks = {
-    length: inviteForm.password.length >= 8,
-    upper: /[A-Z]/.test(inviteForm.password),
-    lower: /[a-z]/.test(inviteForm.password),
-    number: /[0-9]/.test(inviteForm.password),
-    special: /[^A-Za-z0-9]/.test(inviteForm.password),
-  };
-  const passwordValid = !inviteForm.password || Object.values(passwordChecks).every(Boolean);
-
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (inviteForm.password && !passwordValid) { setInviteError("Password does not meet requirements"); return; }
     if (!inviteForm.roleId) { setInviteError("Role is required"); return; }
     if (!inviteForm.timezone) { setInviteError("Timezone is required"); return; }
     setInviting(true); setInviteError("");
@@ -148,16 +109,13 @@ export default function UsersTab() {
       await usersApi.create({
         email: inviteForm.email,
         name: inviteForm.name,
-        password: inviteForm.password || undefined,
         country: country || undefined,
         language: inviteForm.language || undefined,
         timezone: inviteForm.timezone || undefined,
         roleId: inviteForm.roleId,
       });
       setShowInvite(false);
-      setInviteForm({ email: "", name: "", password: "", language: "en", timezone: "", roleId: "" });
-      setShowPassword(false);
-      setPasswordGenerated(false);
+      setInviteForm({ email: "", name: "", language: "en", timezone: "", roleId: "" });
       fetchData();
     } catch (err) {
       setInviteError(getErrorMessage(err, "Failed to create user"));
@@ -279,72 +237,12 @@ export default function UsersTab() {
         <form onSubmit={handleInvite} className="space-y-4">
           <SettingsTextField id="invite-email" label="Email" requiredMark required type="email" value={inviteForm.email} onChange={e => setInviteForm(f => ({ ...f, email: e.target.value }))} placeholder="user@example.com" />
           <SettingsTextField id="invite-name" label="Name" requiredMark required type="text" value={inviteForm.name} onChange={e => setInviteForm(f => ({ ...f, name: e.target.value }))} placeholder="John Doe" />
-          <div>
-            <label className={`${labelCls} mb-1.5`} htmlFor={`${fid}-password`}>
-              Password
-              <span aria-hidden="true" className="text-danger-500"> *</span>
-              <span className="sr-only"> (required)</span>
-            </label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Input id={`${fid}-password`}
-                  type={showPassword ? "text" : "password"}
-                  value={inviteForm.password}
-                  onChange={(e) => {
-                    setPasswordGenerated(false);
-                    setInviteForm(f => ({ ...f, password: e.target.value }));
-                  }}
-                  className={inviteForm.password ? (passwordGenerated ? "pr-16" : "pr-9") : ""}
-                  placeholder="••••••••"
-                />
-                {passwordGenerated && inviteForm.password && (
-                  <button
-                    type="button"
-                    onClick={() => void copyGeneratedPassword()}
-                    className="absolute right-9 top-1/2 -translate-y-1/2 text-text-muted hover:text-text transition-colors"
-                    aria-label="Copy password"
-                  >
-                    {copiedPassword === inviteForm.password ? (
-                      <CheckIcon className="size-4 text-primary-500" />
-                    ) : (
-                      <ClipboardIcon className="size-4" />
-                    )}
-                  </button>
-                )}
-                <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text transition-colors">
-                  {showPassword ? (
-                    <EyeOffIcon className="size-4" />
-                  ) : (
-                    <EyeIcon className="size-4" />
-                  )}
-                </button>
-              </div>
-              <Button
-                variant="link"
-                onClick={generatePassword}
-              >
-                Generate
-              </Button>
-            </div>
-            {inviteForm.password && (
-              <div className="mt-2 space-y-1">
-                {([
-                  [passwordChecks.length, "At least 8 characters"],
-                  [passwordChecks.upper, "One uppercase letter"],
-                  [passwordChecks.lower, "One lowercase letter"],
-                  [passwordChecks.number, "One number"],
-                  [passwordChecks.special, "One special character"],
-                ] as [boolean, string][]).map(([ok, label]) => (
-                  <div key={label} className="flex items-center gap-1.5">
-                    <span className={`size-3.5  rounded-full flex items-center justify-center ${ok ? "bg-success-500" : "bg-secondary-200"}`}>
-                      {ok && <CheckIcon className="size-2 text-white" />}
-                    </span>
-                    <span className={`text-xs ${ok ? "text-success-600" : "text-text-muted"}`}>{label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* No password field: credentials live in Neon Auth, which this route
+              never touches. An administrator setting one here produced a password
+              that could not sign in anywhere. */}
+          <p className="text-xs text-text-muted">
+            They sign in from the login page with a code sent to this address. No password is set here.
+          </p>
           <SettingsField id={`${fid}-invite-role`} label="Role" requiredMark>
             <Combobox
               id={`${fid}-invite-role`}
@@ -377,7 +275,7 @@ export default function UsersTab() {
           </SettingsField>
           {inviteError && <Alert variant="error">{inviteError}</Alert>}
           <div className="flex justify-end">
-            <Button type="submit" disabled={inviting || !inviteForm.roleId || !inviteForm.timezone || (!!inviteForm.password && !passwordValid)} loading={inviting}>{inviting ? "Creating…" : "Add User"}</Button>
+            <Button type="submit" disabled={inviting || !inviteForm.roleId || !inviteForm.timezone} loading={inviting}>{inviting ? "Creating…" : "Add User"}</Button>
           </div>
         </form>
       </Modal>
