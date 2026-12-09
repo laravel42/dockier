@@ -7,11 +7,12 @@
 
 import fp from "fastify-plugin";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { supabaseAdmin } from "../supabase/client.js";
+import { dbClient } from "../database/client.js";
 import { getAuth } from "../auth/auth.js";
 import { ALL_PERMISSIONS, type PermissionKey } from "./constants.js";
 import { getHierarchyLevel } from "./role-templates.js";
 import { MemoryCache } from "../cache/memory-cache.js";
+import { DomainError } from "../database/errors.js";
 
 export interface ResolvedAuth {
   userId: string;
@@ -137,20 +138,56 @@ async function resolvePermissions(userId: string, tenantId: string, email: strin
   // Capture the tenant's cache generation first: if an authority-reducing write
   // lands while this read is in flight, the result below must not be cached.
   const startedAtGeneration = generationOf(tenantId);
-  const RESOLVE_TIMEOUT_MS = 5_000;
 
+  /**
+   * Generous on purpose, and it has to be.
+   *
+   * This resolution is two sequential steps (membership, then role and its
+   * permissions in parallel), and each one is a PostgREST request that PostgREST
+   * itself turns into several statements against Postgres — a transaction, a
+   * `SET LOCAL role`, the query, a commit. When PostgREST and the database are in
+   * the same region those round trips are about a millisecond each. When they are
+   * not, they are not: measured from a development machine with the backend and
+   * PostgREST local and Neon in Frankfurt, one PostgREST request takes ~800 ms, so
+   * a resolution takes ~1.6 s and three of them in a row exceeded the 5 s this
+   * used to allow. The old 5 s was fine with Supabase only because its PostgREST
+   * sat next to its database: there was ONE transatlantic hop, not five.
+   *
+   * The timeout exists to stop a request hanging forever, not to enforce a
+   * latency budget, so it is set where only a genuinely stuck query trips it.
+   * Nothing waits on it often: the result is cached per user and tenant for
+   * {@link CACHE_TTL_MS}, and concurrent callers share one in-flight resolution.
+   */
+  const RESOLVE_TIMEOUT_MS = 20_000;
+
+  // There is deliberately no `catch` turning a failure into `null` here.
+  //
+  // There used to be, and it was the other half of the bug described on
+  // `throwIfUnavailable`: `null` is the answer "not a member of this tenant", which
+  // `requirePermission` reports as 403. So a timeout, a dropped connection or an
+  // unreachable PostgREST all told the user they had been removed from their own
+  // organization. Letting the rejection through makes it the 503 it is, and
+  // concurrent callers joined to this same promise get the same honest answer.
   const promise = (async (): Promise<ResolvedAuth | null> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const result = await Promise.race([
+      return await Promise.race([
         resolvePermissionsFromDb(userId, tenantId, email),
-        new Promise<null>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Permission resolution timed out")), RESOLVE_TIMEOUT_MS);
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new DomainError(
+                  "The permission check timed out. Try again in a moment.",
+                  "service_unavailable",
+                  undefined,
+                  { operation: "resolvePermissions:timeout" },
+                ),
+              ),
+            RESOLVE_TIMEOUT_MS,
+          );
         }),
       ]);
-      return result;
-    } catch {
-      return null;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
@@ -195,9 +232,34 @@ async function resolvePermissions(userId: string, tenantId: string, email: strin
  * If adding a new query to this function, document its index dependency here.
  * ───────────────────────────────────────────────────────────────────
  */
+/**
+ * A failed query is NOT an answer about membership.
+ *
+ * Every read below used to collapse `error` into the same `null` that means "this
+ * user is not a member", and `requirePermission` turns `null` into
+ * `403 No active membership in this organization`. So any transient database
+ * failure told the user they had been removed from their own organization — and
+ * they would reasonably believe it, because the message is specific and certain.
+ *
+ * It is not hypothetical. PostgREST drops its Neon connection when the pooler
+ * recycles it (`SSL connection has been closed unexpectedly`) and takes a few
+ * seconds to reconnect and reload its schema cache; every request in that window
+ * answered 403. Raising `service_unavailable` makes it a 503, which is both true
+ * and retryable.
+ */
+function throwIfUnavailable(error: { message: string } | null, what: string): void {
+  if (!error) return;
+  throw new DomainError(
+    "The database is temporarily unavailable. Try again in a moment.",
+    "service_unavailable",
+    error,
+    { operation: `resolvePermissions:${what}` },
+  );
+}
+
 async function resolvePermissionsFromDb(userId: string, tenantId: string, email: string): Promise<ResolvedAuth | null> {
   // Query 1: Fetch membership (validates user belongs to tenant and is active)
-  const { data: membership, error: membershipError } = await supabaseAdmin
+  const { data: membership, error: membershipError } = await dbClient
     .from("organization_memberships")
     .select("role_id, is_owner, status")
     .eq("organization_id", tenantId)
@@ -205,27 +267,30 @@ async function resolvePermissionsFromDb(userId: string, tenantId: string, email:
     .eq("status", "active")
     .maybeSingle();
 
-  if (membershipError || !membership) return null;
+  throwIfUnavailable(membershipError, "membership");
+  // No row, no error: the user really is not an active member of this tenant.
+  if (!membership) return null;
 
   const roleId = membership.role_id;
   if (!roleId) return null;
 
   // Query 2: Fetch role + permissions in parallel (2 queries → 1 round-trip)
   const [roleResult, permResult] = await Promise.all([
-    supabaseAdmin
+    dbClient
       .from("roles")
       .select("id, system_key")
       .eq("id", roleId)
       .eq("organization_id", tenantId)
       .maybeSingle(),
-    supabaseAdmin
+    dbClient
       .from("role_permissions")
       .select("permission_id")
       .eq("role_id", roleId),
   ]);
 
-  if (roleResult.error || !roleResult.data) return null;
-  if (permResult.error) return null;
+  throwIfUnavailable(roleResult.error, "role");
+  throwIfUnavailable(permResult.error, "permissions");
+  if (!roleResult.data) return null;
 
   const role = roleResult.data;
   const permissions = (permResult.data ?? []).map((rp) => rp.permission_id as PermissionKey);
@@ -290,7 +355,7 @@ export function canManageRole(actor: ResolvedAuth, target: ManagedRole): boolean
 /** Permission ids of a role, for canManageRole. No role (a member without one) has none. */
 export async function loadRolePermissions(roleId: string | null): Promise<string[]> {
   if (!roleId) return [];
-  const { data, error } = await supabaseAdmin.from("role_permissions").select("permission_id").eq("role_id", roleId);
+  const { data, error } = await dbClient.from("role_permissions").select("permission_id").eq("role_id", roleId);
   if (error) throw new Error("Failed to load role permissions");
   return (data ?? []).map((row) => row.permission_id);
 }

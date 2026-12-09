@@ -18,8 +18,8 @@ vi.mock("../config.js", () => ({
 }));
 
 const mockFrom = vi.fn();
-vi.mock("../supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../database/client.js", () => ({
+  dbClient: {
     from: (...args: unknown[]) => mockFrom(...args),
   },
 }));
@@ -32,11 +32,16 @@ beforeAll(async () => {
   const sensible = await import("@fastify/sensible");
   const { authPlugin } = await import("../auth/auth.js");
   const { authorizationPlugin } = await import("../permissions/authorization.js");
+  const { registerDomainErrorHandler } = await import("../http/error-handler.js");
 
   app = Fastify();
   await app.register(sensible.default);
   await app.register(authPlugin);
   await app.register(authorizationPlugin);
+  // Without it a DomainError raised by the resolver reaches Fastify's default
+  // handler and becomes a 500, so the status a client actually sees would not be
+  // what this file asserts. The real app registers it in `app.ts`.
+  registerDomainErrorHandler(app);
 
   // Test route that requires PROJECT_VIEW permission
   app.get("/test-permission", {
@@ -186,7 +191,11 @@ describe("resolvePermissions — basic flow", () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it("returns 403 when membership query errors", async () => {
+  // 503 and not 403: a failed query is not an answer about membership. These two
+  // cases used to assert 403, which pinned the bug rather than the behaviour — a
+  // dropped database connection told the user they had been removed from their own
+  // organization, in a message specific enough to be believed.
+  it("returns 503 when the membership query errors", async () => {
     setupPermissionDb({ membershipError: { message: "DB error", code: "PGRST500" } });
 
     const res = await app.inject({
@@ -195,7 +204,8 @@ describe("resolvePermissions — basic flow", () => {
       headers: { authorization: authHeader() },
     });
 
-    expect(res.statusCode).toBe(403);
+    expect(res.statusCode).toBe(503);
+    expect(res.json().message).not.toMatch(/membership/i);
   });
 
   it("returns 403 when membership has no role_id", async () => {
@@ -224,7 +234,7 @@ describe("resolvePermissions — basic flow", () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it("returns 403 when role query errors", async () => {
+  it("returns 503 when the role query errors", async () => {
     setupPermissionDb({ roleError: { message: "DB error" } });
 
     const res = await app.inject({
@@ -233,7 +243,7 @@ describe("resolvePermissions — basic flow", () => {
       headers: { authorization: authHeader() },
     });
 
-    expect(res.statusCode).toBe(403);
+    expect(res.statusCode).toBe(503);
   });
 
   it("returns 401 without auth token", async () => {
