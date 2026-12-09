@@ -94,7 +94,7 @@ Scanners that only report, and deploy tools that only build, each solve one half
 
 **Notifications.** Email, Slack, webhook, and in-app channels (in-app seeded by default). In-app dropdown carries rich metadata (branch, commit, deploy/scan context) with mark-as-read; full page at `/notifications`. Async delivery via pg-boss when `DATABASE_URL` is configured.
 
-**Authentication & access control.** Supabase passwordless sign-up/sign-in via email OTP, then a tenant-scoped JWT for API calls. Optional TOTP 2FA. Custom roles per tenant (Admin/Member seeded) with 30+ granular permissions gating both API routes and Settings UI tabs. Owner holds elevated capabilities enforced separately from role permissions. Dev-only password and demo login, disabled in production.
+**Authentication & access control.** Passwordless sign-up/sign-in with a one-time code emailed by the product itself, then a tenant-scoped JWT for API calls. Optional TOTP 2FA. Custom roles per tenant (Admin/Member seeded) with 30+ granular permissions gating both API routes and Settings UI tabs. Owner holds elevated capabilities enforced separately from role permissions. Dev-only password and demo login, disabled in production.
 
 **Dashboard & navigation.** Top navbar shell (Dashboard, Projects, Security, Settings) with theme toggle and notification bell. KPI cards plus recent deploys and recent scans panels. Settings tabs: Profile, Users, Roles, Providers, SSH Keys, Source Control, Notification Channels, Integrations, Security Tools — visibility gated by permission.
 
@@ -119,7 +119,7 @@ Scanners that only report, and deploy tools that only build, each solve one half
 - `DESCRIPTION.md` — goals, scope, non-goals, success criteria (note the two superseded non-goals recorded above).
 - `README.md` — capability table and architecture map. `AGENTS.md` — agent conventions (design-system note is stale).
 - `code-analysis/rules/` — the actual Semgrep/OpenGrep rule assets.
-- `supabase/migrations/` — canonical SQL schema, monotonic numeric prefixes.
+- `migrations/` — canonical SQL schema, monotonic numeric prefixes.
 - Runtime OpenAPI at `/docs` and `/docs/json`; Mintlify documentation in `docs/`.
 - `frontend/src/index.css` — the implemented token system (723 lines).
 
@@ -158,8 +158,8 @@ What the implementation already establishes as de facto baseline:
 | ----- | ----- |
 | Backend | Fastify + TypeScript, modular services under `backend/src/services/*` |
 | Frontend | Vite, React 19, Tailwind CSS v4, react-router-dom, shadcn/ui primitives |
-| Database | Supabase Postgres; typed access via `@supabase/supabase-js` |
-| Auth | Supabase Auth (passwordless) + app JWT + RLS on tenant tables |
+| Database | Neon Postgres; typed access via `@supabase/postgrest-js` against a self-hosted PostgREST |
+| Auth | Own email-code sign-in (Resend) + app JWT; RLS enabled with no policies, so only the owner role reads |
 | AI | OpenAI API (model from `OPENAI_MODEL`), server-side only, JSON response format |
 | Scanning | Semgrep + optional SonarQube + custom regex engine |
 | Vulnerabilities | OSV.dev batch API |
@@ -170,7 +170,7 @@ What the implementation already establishes as de facto baseline:
 
 **Backend services (gateway):** `auth`, `users`, `projects`, `roles`, `deploy`, `notifications`, `integrations`, `code-analysis`, `git-integration`.
 
-**Migrations:** Single source of truth in `supabase/migrations/` (see `legacy-index.md` for historical mapping).
+**Migrations:** Single source of truth in `migrations/` (see `legacy-index.md` for historical mapping).
 
 ---
 

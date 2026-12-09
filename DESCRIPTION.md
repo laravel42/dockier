@@ -45,7 +45,7 @@ Built with a Fastify + TypeScript backend and a React + Tailwind CSS frontend, D
   
   Deployments include environment variable configuration, status tracking (pending → building → deploying → success/failed), and one-click infrastructure teardown (Pulumi state-based cleanup for GCP, direct API teardown for AWS).
 - **Notifications** — Multi-channel alerting via email, Slack, webhooks, and in-app. Async delivery via pg-boss job queue when `DATABASE_URL` is configured.
-- **Auth & access control** — Supabase passwordless sign-up/sign-in (email OTP), tenant-scoped JWT sessions, optional TOTP 2FA, multi-tenant organizations with custom roles and 30+ granular permissions (`resource:action` keys).
+- **Auth & access control** — passwordless sign-up/sign-in with an emailed one-time code, tenant-scoped JWT sessions, optional TOTP 2FA, multi-tenant organizations with custom roles and 30+ granular permissions (`resource:action` keys).
 - **Dashboard** — KPI cards (projects, deploys, scans, findings), recent deploys panel, recent scans panel.
 
 ### Architecture highlights
@@ -59,7 +59,7 @@ Built with a Fastify + TypeScript backend and a React + Tailwind CSS frontend, D
 | Vulnerability DB | OSV.dev batch API (free, no key) |
 | Build | Auto-generated Dockerfiles (per-runtime: Node, PHP, Python, Go), Railpack, Nixpacks (available as alternatives) |
 | Infrastructure | Pulumi (GCP), CodeBuild + CloudFormation (AWS) — extensible to additional providers |
-| Data | Supabase Postgres (Supabase Auth + RLS) |
+| Data | Neon Postgres behind a self-hosted PostgREST |
 | Messaging | pg-boss job queue (Postgres-backed, optional via `DATABASE_URL`) |
 
 ---
@@ -74,7 +74,7 @@ These are explicitly out of scope and require a deliberate decision to bring in:
 - **Runtime security monitoring** — No SIEM, no intrusion detection, no runtime telemetry, no agents.
 - **Compliance and audit** — No SOC 2 / ISO 27001 / HIPAA mapping, no audit trails, no policy-as-code.
 - **Billing and payment processing** — Organization billing *contact details* may be stored for invoicing context; there is no Stripe subscription flow, plan-based feature gating, or usage metering.
-- **OAuth social login for Dockier accounts** — Sign-in is passwordless via Supabase email OTP. Git provider tokens are used for repository connections (PATs), not as the primary Dockier login flow in the current API.
+- **OAuth social login for Dockier accounts** — Sign-in is passwordless via an emailed one-time code. Git provider tokens are used for repository connections (PATs), not as the primary Dockier login flow in the current API.
 - **Cloud providers beyond AWS and GCP** — Deployment automation currently supports AWS and GCP. Additional providers may be added later but are not in the current scope.
 - **DAST, IAST, or container image scanning** — Static analysis (SAST) and dependency scanning (SCA) only.
 - **Multi-tenancy / org hierarchy** — Flat app_id model. No SSO/SAML, no cross-org sharing.

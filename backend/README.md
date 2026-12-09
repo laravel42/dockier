@@ -30,11 +30,11 @@ Domain logic lives under each service’s `domain/` folder (planner, processor, 
 - **2FA:** TOTP setup/enable on authenticated routes.
 - **Dev only:** `POST /auth/demo-login`, `POST /auth/password/login` (off unless `ENABLE_DEV_LOGIN=true`, and never in production).
 
-Supabase Auth must have the Email provider enabled for OTP/magic-link flows.
+`RESEND_API_KEY` must be set to deliver sign-in codes; without it, development logs the code and production refuses to start a sign-in.
 
 ## Shared infrastructure
 
-- **Supabase admin client** — `src/shared/supabase/client.ts` + generated types in `types.ts`
+- **Database client** — `dbClient` in `src/shared/database/client.ts` (PostgREST) + generated types in `types.ts`
 - **JWT guard** — `src/shared/auth.ts` + permission checks in `src/shared/permissions/`
 - **OpenAPI** — Zod route schemas; Swagger UI at `/docs`, JSON at `/docs/json`
 - **Job queue** — pg-boss (`src/shared/queue.ts`) when `DATABASE_URL` is set
@@ -65,7 +65,7 @@ Production: Railway with secrets from Cloudflare Secrets Store (`LOAD_SECRETS_FR
 pnpm backend:seed:admin
 ```
 
-Idempotent: creates/links Supabase auth user, organization membership, admin role, and app `users` / `profiles` rows. Optional env: `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD`, `ADMIN_SEED_DISPLAY_NAME`, `ADMIN_SEED_ORG_NAME`, `ADMIN_SEED_ORG_SLUG`.
+Idempotent: creates the `users` row, organization membership and admin role. Optional env: `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD`, `ADMIN_SEED_DISPLAY_NAME`, `ADMIN_SEED_ORG_NAME`, `ADMIN_SEED_ORG_SLUG`.
 
 ## Tests
 

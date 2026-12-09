@@ -12,7 +12,7 @@ Dockier’s backend previously used Encore. It now runs on **Fastify + TypeScrip
 - Multi-tenant `organizations` / `organization_memberships` + custom RBAC
 - OpenAPI (Zod) + Swagger UI at `/docs`
 - All ten domain services implemented under `backend/src/services/*`
-- Canonical SQL in `supabase/migrations/` (not a root `migrations/` folder)
+- Canonical SQL in `migrations/` at the repo root
 - Frontend on Cloudflare Pages; backend on Railway; secrets via Cloudflare Secrets Store
 
 ## Migrated services

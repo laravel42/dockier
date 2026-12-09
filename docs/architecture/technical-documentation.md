@@ -430,7 +430,7 @@ El fichero `.env` de un proyecto tiene además una **división deliberada de lec
 | RLS en tablas nuevas | Un trigger lo activa automáticamente (`0084`) |
 | Funciones públicas | Endurecidas en `0083` |
 | Acceso del backend | Service key, un único cliente `supabaseAdmin` |
-| Migraciones | `supabase/migrations/`, prefijo numérico monótono, aplicadas con `infra/setup-external-db.sh` |
+| Migraciones | `migrations/`, prefijo numérico monótono, aplicadas con `infra/setup-external-db.sh` |
 
 **Trampa operativa que hay que conocer:** un `select` de supabase-js corta silenciosamente en 1000 filas. Cualquier recuento, suma o recorrido completo debe usar el helper `selectAllRows`. El teardown lo hace precisamente por esto: un stack visible solo en despliegues antiguos nunca se destruiría y seguiría facturando.
 
@@ -1322,7 +1322,7 @@ Variables críticas y su comportamiento en producción:
 
 ### 17.3 Migraciones
 
-Fuente única de verdad: `supabase/migrations/`, prefijo numérico monótono. Se aplican con `pnpm db:migrate` → `infra/setup-external-db.sh`, que usa `MIGRATE_URL` (o `DIRECT_URL`) y no el pooler.
+Fuente única de verdad: `migrations/`, prefijo numérico monótono. Se aplican con `pnpm db:migrate` → `infra/setup-external-db.sh`, que usa `MIGRATE_URL` (o `DIRECT_URL`) y no el pooler.
 
 Reglas del repositorio:
 

@@ -445,7 +445,7 @@ Los scans son **manuales**: no hay cron, ni trigger por webhook, ni gate en el d
 | SPA | Cloudflare Pages |
 | Datos | Supabase Postgres |
 | Secretos | `.env` en local; Cloudflare Secrets Store en producción, resuelto por un Worker puente **antes** de validar la config |
-| Migraciones | `supabase/migrations/`, aplicadas con `pnpm db:migrate` por la URL directa, no el pooler |
+| Migraciones | `migrations/`, aplicadas con `pnpm db:migrate` por la URL directa, no el pooler |
 
 **La configuración tiene dos niveles deliberados.** Las variables que lee el proceso Fastify se declaran en el esquema zod de `shared/config.ts`, que es la lista autoritativa. Las de build y operación (`MIGRATE_URL`, `GITHUB_APP_*`, `AWS_*`, `LOAD_SECRETS_FROM`) **no están en el esquema a propósito**: las consumen scripts externos, o el bootstrap de secretos que corre antes de la validación y por tanto no puede depender de ella. Al añadir una: al esquema solo si Fastify la lee; a `.env.example` siempre.
 

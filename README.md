@@ -32,7 +32,7 @@ See [`PRODUCT.md`](PRODUCT.md) for the feature overview and [`DESCRIPTION.md`](D
 ```text
 backend/                    Fastify + TypeScript (single gateway binary)
 ├── src/services/           Domain route modules (auth, deploy, git, scans, …)
-├── src/shared/             Auth, config, OpenAPI, Supabase client, pg-boss queue
+├── src/shared/             Auth, config, OpenAPI, database client, pg-boss queue
 └── package.json            @dockier/backend-fastify
 
 frontend/                   React 19 + Vite + Tailwind CSS v4 (dark mode default)
@@ -40,7 +40,7 @@ frontend/                   React 19 + Vite + Tailwind CSS v4 (dark mode default
 ├── src/services/           Typed API clients
 └── wrangler.toml           Cloudflare Pages deployment
 
-supabase/migrations/        Canonical SQL schema (apply with pnpm db:migrate)
+migrations/                 Canonical SQL schema (apply with pnpm db:migrate)
 code-analysis/rules/        Semgrep / OpenGrep rule assets
 docs/                       Mintlify documentation
 infra/                      DB setup scripts, Pulumi/AWS helpers
@@ -48,7 +48,7 @@ infra/                      DB setup scripts, Pulumi/AWS helpers
 
 **Runtime:** Backend on [Railway](docs/operations/railway.mdx); frontend on Cloudflare Pages. Secrets via Cloudflare Secrets Store in production (`pnpm secrets:push`).
 
-**Database:** Supabase Postgres (Postgres + Supabase Auth). Background jobs use **pg-boss** on the same database when `DATABASE_URL` is configured.
+**Database:** Neon Postgres, reached through a self-hosted PostgREST. Sign-in is this product's own email code, not a hosted auth service. Background jobs use **pg-boss** on the same database when `DATABASE_URL` is configured.
 
 **API:** OpenAPI-first routes (Zod schemas). Swagger UI at `/docs` when the backend is running.
 
@@ -71,7 +71,7 @@ infra/                      DB setup scripts, Pulumi/AWS helpers
 pnpm install
 cd frontend && pnpm install
 
-# Configure (copy and fill in Supabase + JWT keys)
+# Configure (copy and fill in the Neon, PostgREST and JWT values)
 cp .env.example .env
 
 # Apply schema
@@ -162,14 +162,15 @@ Production secrets: `pnpm secrets:push` → Cloudflare Secrets Store; Railway lo
 
 ## Database migrations
 
-All schema changes belong in **`supabase/migrations/`** with monotonic numeric prefixes (`0046_*.sql`, …). Do not edit migrations that have already been applied — add new files instead.
+All schema changes belong in **`migrations/`** with monotonic numeric prefixes (`0046_*.sql`, …). Do not edit migrations that have already been applied — add new files instead.
 
 ```bash
 pnpm db:migrate    # Uses MIGRATE_URL or pooler URLs from .env
-pnpm db:link       # Link Supabase CLI project (optional)
+# Drop every table and function in `public` (destructive, run deliberately):
+#   psql "$MIGRATE_URL" -f infra/db/reset-db.sql
 ```
 
-Historical migration lineage: [`supabase/migrations/legacy-index.md`](supabase/migrations/legacy-index.md).
+Historical migration lineage: [`migrations/legacy-index.md`](migrations/legacy-index.md).
 
 ---
 

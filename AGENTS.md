@@ -16,7 +16,7 @@ Delivery is tracked in Linear project *Dockier App — UX Parity & Hardening*; s
 
 - **Backend:** Fastify + TypeScript (modular service routes in `backend/src/services`)
 - **Frontend:** React 19 + Vite + Tailwind CSS v4 (in `frontend/`)
-- **Database:** Supabase Postgres (canonical schema via `supabase/migrations/`)
+- **Database:** Neon Postgres, reached through a self-hosted PostgREST (canonical schema via `migrations/`)
 - **Package manager:** pnpm (v11, pinned via root `packageManager`) — do NOT use npm or yarn
 - **Language:** TypeScript (strict mode, ES2022 target, bundler module resolution)
 - **Testing:** Vitest — tests live in `__tests__/` directories, files named `*.test.ts`
@@ -29,11 +29,11 @@ Delivery is tracked in Linear project *Dockier App — UX Parity & Hardening*; s
 ```text
 ├── backend/           → Fastify runtime and service route modules
 │   ├── src/services/  → Domain routes (auth, users, deploy, git, etc.)
-│   └── src/shared/    → Auth, config, OpenAPI, Supabase client/types
+│   └── src/shared/    → Auth, config, OpenAPI, database client/types
 ├── code-analysis/     → Security rule assets (`rules/opengrep`)
 ├── infra/             → Infrastructure configuration
 ├── frontend/          → React SPA (separate package.json)
-└── supabase/migrations/ → Canonical SQL migrations
+└── migrations/        → Canonical SQL migrations
 ```
 
 ## Service conventions
@@ -42,7 +42,7 @@ Fastify service route modules live under `backend/src/services/<domain>/routes.t
 
 ### Key patterns
 
-- **Database access:** Use Supabase via `backend/src/shared/supabase/client.ts` with typed payloads and explicit row-to-response mapping.
+- **Database access:** Use `dbClient` from `backend/src/shared/database/client.ts` with typed payloads and explicit row-to-response mapping. It is a PostgREST client (`@supabase/postgrest-js`, the query builder that was always inside supabase-js) pointed at a PostgREST instance we run ourselves in front of Neon — so `PGRST116`, `23505`, `count: exact` and the 1000-row cap all behave as they always did.
 - **Secrets:** Local fallback in gitignored root `.env`. Production: Cloudflare Secrets Store (`pnpm secrets:push`, `LOAD_SECRETS_FROM=cloudflare`). Backend hosted on Railway — see `docs/operations/railway.mdx`.
   - Core: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `JWT_SECRET`, `DATABASE_URL`, `MIGRATE_URL`
   - Git integrations: `GITHUB_APP_*`, `GITLAB_APP_*`
@@ -52,7 +52,7 @@ Fastify service route modules live under `backend/src/services/<domain>/routes.t
   - Scanning: `SONARQUBE_URL`, `SONARQUBE_TOKEN` (`SONAR_HOST_URL` / `SONAR_TOKEN` are accepted as aliases)
   - Secrets bridge: `LOAD_SECRETS_FROM` (`"cloudflare"` to pull from Cloudflare Secrets Store at boot)
   - **Two tiers, deliberately.** Variables the Fastify process itself reads are declared in the zod schema in `backend/src/shared/config.ts` and reached through the validated `env` object — that is where defaults and format rules live, and the schema is the authoritative list for the running backend. Build- and ops-only variables are consumed *outside* the validated config (`MIGRATE_URL` by `infra/setup-external-db.sh`, `GITHUB_APP_*` / `GITLAB_APP_*` and `AWS_*` by git-integration and infra tooling, `LOAD_SECRETS_FROM` by the secrets bootstrap in `backend/src/shared/env/` which runs *before* validation and therefore cannot depend on it). They are intentionally **not** in the schema; do not force them in, since the backend would then validate variables it never reads through `env`. When adding a variable, put it in the schema only if the Fastify process reads it, and list it in `.env.example` either way.
-- **Auth:** Supabase passwordless (OTP) → tenant-scoped JWT for API calls. Protected endpoints use the Fastify auth pre-handler from `backend/src/shared/auth.ts`. Optional TOTP 2FA.
+- **Auth:** this product's own passwordless email code (`services/auth/domain/email-otp.ts`, delivered by Resend) → tenant-scoped JWT for API calls. Protected endpoints use the Fastify auth pre-handler from `backend/src/shared/auth.ts`. Optional TOTP 2FA. Supabase Auth is gone; `.kiro/specs/neon-migration/plan.md` records what replaced it and why.
 - **Row mapping:** Database rows use snake_case. API responses use camelCase. Each service has a `rowToX()` mapper function.
 - **The permission cache must be invalidated by every write that REDUCES authority.** `shared/permissions/authorization.ts` caches a resolved decision per `${userId}:${tenantId}` for 30 s. That TTL is fine for a grant and wrong for a revocation, because the permissions a downgrade removes are the ones needed to undo it: a demoted admin used to keep Admin for the rest of the window and restore their own role with a write that outlives the cache. So `updateUserRole` calls `invalidatePermissionCache(userId, tenantId)` and `updateRole` calls `invalidateTenantPermissionCache(tenantId)` — the latter because a role's permission set is shared and the cache has no key per role. `deleteRole` needs neither: it refuses while any membership still holds the role, so no cached holder can exist. Deleting the key alone is not enough — a resolution already in flight would re-cache the pre-write answer — which is why the resolver captures a per-tenant **generation** before reading the database and refuses to cache a result whose generation moved on. `updateUserRole` also refuses a self-targeted change, since `canManageRole` would otherwise judge it against the authority being replaced.
 
@@ -306,7 +306,7 @@ not recycled while historical deploy logs still contain the marker.
 - `backend/src/services/deploy/domain/dokploy/client.ts` — Typed HTTP client (tRPC-over-HTTP, retries, error classification)
 - `backend/src/services/deploy/domain/dokploy/mappings.ts` — DB operations (concurrency-safe upserts)
 - `backend/src/services/deploy/domain/dokploy/stages/` — Individual pipeline stages
-- `supabase/migrations/0068_dokploy_integration.sql` — Schema for `dokploy_tenant_projects`, `dokploy_servers`, `dokploy_applications`
+- `migrations/0068_dokploy_integration.sql` — Schema for `dokploy_tenant_projects`, `dokploy_servers`, `dokploy_applications`
 
 ### Security scans
 
@@ -339,7 +339,7 @@ race; without it the whole site stopped responding for the length of a scan.
   from scan code notifies nobody.
 
 **Progress writes.** `updateScanProgress` is called once per file per engine, all
-un-awaited. It claims its 400 ms throttle slot *before* the Supabase round-trip —
+un-awaited. It claims its 400 ms throttle slot *before* the database round-trip —
 claiming it afterwards let every concurrent caller through, which opened
 thousands of sockets and killed a 5k-file scan with `EMFILE`. The UPDATE is
 scoped to `status in (running, pending)` so a write already in flight cannot
@@ -403,7 +403,7 @@ test files, where every hit is a fixture by construction. Every other rule keeps
 reporting in tests — a test can call an unsafe API for real — so do not exclude
 test directories from the walk instead.
 
-**Persistence and the Cloudflare edge.** Supabase's REST API sits behind a
+**Persistence and the Cloudflare edge.** The PostgREST API sits behind a
 Cloudflare WAF, and a security scanner stores exactly the code it flags. A
 blocked request comes back as an HTML page in `error.message`. `persistFindings`
 retries a blocked batch, then bisects it to the offending row and stores that row
@@ -444,11 +444,13 @@ with any other backend on the same database, so never run it alongside
 
 ## Database
 
-- The active runtime uses `supabase/migrations/` as the canonical schema source.
+- The active runtime uses `migrations/` as the canonical schema source.
 - Migrations are plain SQL files with monotonic numeric prefixes (`0001_*.sql`, `0046_*.sql`, etc.).
-- Postgres is hosted on Supabase; use Supavisor pooler URLs from the dashboard when IPv6 direct connections fail locally (`MIGRATE_URL` for DDL, `DATABASE_URL` for runtime/pg-boss).
+- Postgres is hosted on **Neon** (`MIGRATE_URL` is the direct connection, for DDL; `DATABASE_URL` is the `-pooler` one, for runtime, pg-boss and PostgREST). Every `.from(...)` query goes through a **PostgREST instance we run ourselves** — the `postgrest` service in `docker-compose.yml` locally, a second Railway service in production, never published to the internet. See `.kiro/specs/neon-migration/plan.md` for the move off Supabase and the reasoning behind each decision.
 - When writing migrations, always use `IF NOT EXISTS` for CREATE TABLE and `CREATE INDEX CONCURRENTLY` where possible.
-- Apply them with `pnpm db:migrate` (`infra/setup-external-db.sh` → `supabase db push`), which applies only versions missing from `supabase_migrations.schema_migrations`. Run `pnpm db:migrate --dry-run` first. On Supabase CLI v3 the push asks for confirmation before changing a hosted database — kept on purpose, since the script can point at production. Do not apply a migration with `psql` and then insert its version by hand: the ledger then says applied, `db:migrate` reports "up to date", and nothing shows the step was skipped.
+- Apply them with `pnpm db:migrate` (`infra/setup-external-db.sh`, plain `psql` — the Supabase CLI is no longer involved), which applies only versions missing from `dockier_migrations.schema_migrations`. Run `pnpm db:migrate --dry-run` first. It asks for confirmation before changing anything and names the target host — kept on purpose, since the script can point at production; `--yes` skips the prompt but refuses a target that came from the environment rather than from `.env`. Do not apply a migration with `psql` and then insert its version by hand: the ledger then says applied, `db:migrate` reports "up to date", and nothing shows the step was skipped.
+- **Never load `.env` with `source` in a shell script here.** A connection URL contains `&` (Neon appends `channel_binding=require`), which the shell reads as a background operator: the variable ends up unset, the script falls back to a stale inherited value, and points at the wrong database while reporting success. That is not hypothetical — it ran migrations against production once. Both scripts in `infra/` parse `.env` line by line instead, and the file wins over the environment.
+- Migrations `0003`-`0098` were written against Supabase and name three of its roles plus `auth.users` / `auth.uid()`. They are already applied, so they must not be edited; `infra/db/bootstrap-legacy-compat.sql` provides that surface so the history can replay on plain Postgres, and it runs only on a database with an empty ledger.
 - After adding a migration, regenerate the manifest `/readyz` compares the ledger against: `pnpm --filter @dockier/backend-fastify migrations:manifest`. A test fails if the two disagree.
 - A migration that drops data guards itself: it checks the data matches what you expect and `RAISE EXCEPTION`s otherwise, so a database that diverged fails instead of losing rows (see `0081_drop_sast_service_tables.sql`).
 
