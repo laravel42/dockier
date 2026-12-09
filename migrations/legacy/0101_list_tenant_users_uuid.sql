@@ -51,5 +51,15 @@ AS $$
   LIMIT p_limit OFFSET p_offset
 $$;
 
-REVOKE EXECUTE ON FUNCTION public.list_tenant_users(uuid, text, integer, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.list_tenant_users(uuid, text, integer, integer) TO service_role;
+-- Only PUBLIC, unlike 0094: that migration also named `anon`, `authenticated` and
+-- `service_role`, and 0100 drops all three, so repeating it fails on any database
+-- that replays the history from scratch. PostgREST connects as the table owner
+-- (`POSTGREST_ROLE`, default `neondb_owner`), which owns this function and needs
+-- no grant.
+--
+-- Note for anyone comparing this file against the live database: the Neon database
+-- had the FIRST version of this migration applied, which still carried the three
+-- role names (they survived 0100 there, because Neon would not let it drop them).
+-- The difference is two grants on roles that cannot log in and hold nothing else,
+-- so the schemas are equivalent; the baseline, built from a replay, has neither.
+REVOKE EXECUTE ON FUNCTION public.list_tenant_users(uuid, text, integer, integer) FROM PUBLIC;

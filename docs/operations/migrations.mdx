@@ -6,12 +6,12 @@ Use root `migrations/` for all new SQL changes.
 
 ## Existing migration lineage
 
-Historical service/prisma/supabase SQL is mapped to canonical root files in `migrations/legacy-index.md`.
+A new database starts from `migrations/0000_baseline.sql`, a schema-only dump of the result of replaying the whole history. That history lives unapplied in `migrations/legacy/`, and `migrations/legacy/legacy-index.md` maps the older service/prisma/supabase filenames to it.
 
 ## Guardrails
 
 - Do not modify already-applied SQL files in place.
-- Add new root migration files with monotonic prefixes (`0002_...sql`, `0003_...sql`).
+- Add new root migration files with monotonic prefixes, after the highest one present.
 - Keep tables in exposed Supabase schemas protected with RLS policies when exposed to client-side access patterns.
 
 ## Runtime parity status

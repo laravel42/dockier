@@ -170,7 +170,7 @@ pnpm db:migrate    # Uses MIGRATE_URL or pooler URLs from .env
 #   psql "$MIGRATE_URL" -f infra/db/reset-db.sql
 ```
 
-Historical migration lineage: [`migrations/legacy-index.md`](migrations/legacy-index.md).
+A new database is built from `migrations/0000_baseline.sql` — the whole schema in one file — and then any later migration. The history that produced it is kept unapplied in [`migrations/legacy/`](migrations/legacy/README.md).
 
 ---
 

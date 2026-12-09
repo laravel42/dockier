@@ -4,8 +4,33 @@ This folder is the **single source of truth** for Dockier’s Postgres schema.
 
 ## Files
 
-- `000x_*.sql` — ordered migrations (apply in numeric order)
-- `legacy-index.md` — mapping from historical Encore/service/prisma migrations to these files
+- `0000_baseline.sql` — the whole schema in one file, and right now the only active migration
+- `legacy/` — migrations `0003`-`0101`, kept as the historical record and **never applied again**
+
+A new schema change is a new numbered file here, starting at `0102`.
+
+## The baseline
+
+`0000_baseline.sql` is a `pg_dump --schema-only` of the database you get by replaying
+the full history, so it is the history's own output rather than a hand-written copy.
+It exists because the history had stopped being a useful way to build a database:
+most of its statements were later undone, and replaying it required
+`legacy/bootstrap-legacy-compat.sql` to invent a fake `auth` schema and four Supabase
+roles for the sole purpose of letting `0100` delete them again. A fresh clone now
+reaches the same schema in one step, with no shims.
+
+`pnpm db:migrate` handles both cases without being told which it is facing:
+
+- **Empty ledger** (a new database) — the baseline is applied like any migration.
+- **Ledger with history** (the Neon database, which predates the baseline) — the
+  baseline is recorded as applied *without running it*, since that schema is already
+  there. Only migrations after it run.
+
+Regenerate it only if the schema is ever rebuilt from scratch; a normal schema change
+is a new numbered migration. The command is in the file's own header.
+
+`legacy/legacy-index.md` maps the even older Encore/service/prisma files to the
+numbers in `legacy/`.
 
 ## Apply
 
@@ -31,8 +56,7 @@ psql "$MIGRATE_URL" -f infra/db/reset-db.sql
 
 ## Conventions
 
-- Never edit a migration that has already been applied in shared environments — add a new numbered file.
+- Never edit a migration that has already been applied in shared environments — add a new numbered file. That goes for the baseline too: it is applied in every new database.
 - Prefer `IF NOT EXISTS` for `CREATE TABLE` and `CREATE INDEX CONCURRENTLY` where appropriate.
 - Backend permission seeds must stay in sync with `backend/src/shared/permissions/constants.ts`.
-
-Do not maintain a separate root `migrations/` folder; all schema changes belong here.
+- After adding a migration, regenerate the manifest `/readyz` reads: `pnpm --filter @dockier/backend-fastify migrations:manifest`.

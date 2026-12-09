@@ -170,7 +170,7 @@ What the implementation already establishes as de facto baseline:
 
 **Backend services (gateway):** `auth`, `users`, `projects`, `roles`, `deploy`, `notifications`, `integrations`, `code-analysis`, `git-integration`.
 
-**Migrations:** Single source of truth in `migrations/` (see `legacy-index.md` for historical mapping).
+**Migrations:** Single source of truth in `migrations/`, starting from `0000_baseline.sql` (the history that produced it is kept, unapplied, in `migrations/legacy/`).
 
 ---
 

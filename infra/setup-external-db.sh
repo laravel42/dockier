@@ -14,7 +14,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 MIGRATIONS_DIR="migrations"
-BOOTSTRAP_FILE="infra/db/bootstrap-legacy-compat.sql"
+BASELINE_VERSION="0000"
 LEDGER_SCHEMA="dockier_migrations"
 LEDGER_TABLE="$LEDGER_SCHEMA.schema_migrations"
 LEGACY_LEDGER="supabase_migrations.schema_migrations"
@@ -122,6 +122,28 @@ fi
 
 APPLIED=$(psql "$DB_URL" -At -v ON_ERROR_STOP=1 -c "SELECT version FROM $LEDGER_TABLE")
 
+# ─── Baseline ───────────────────────────────────────────────────────────────
+# 0000_baseline.sql IS the schema (see its header). A database with any history
+# in the ledger already has that schema -- it got there through migrations/legacy
+# -- so the baseline is recorded as applied WITHOUT running it: executing a
+# CREATE TABLE dump over live tables would fail on the first statement.
+#
+# A database with an empty ledger is new and gets the baseline applied normally,
+# through the loop below.
+if [[ -n "$APPLIED" ]] && ! grep -qxF "$BASELINE_VERSION" <<<"$APPLIED"; then
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    log "Would record $BASELINE_VERSION as applied without running it (existing schema)"
+  else
+    log "Existing schema — recording $BASELINE_VERSION as applied without running it"
+    psql_q -c "INSERT INTO $LEDGER_TABLE (version, name)
+               VALUES ('$BASELINE_VERSION', 'baseline (schema predates it)')
+               ON CONFLICT (version) DO NOTHING"
+  fi
+  # Either way the baseline is not pending: it is already recorded, or it is a
+  # dry run that must report only what the apply would do.
+  APPLIED="$APPLIED"$'\n'"$BASELINE_VERSION"
+fi
+
 # ─── What is pending ────────────────────────────────────────────────────────
 
 PENDING=()
@@ -150,16 +172,6 @@ fi
 if [[ "$ASSUME_YES" -ne 1 ]]; then
   read -r -p "Apply to the database above? [y/N] " reply
   [[ "$reply" == [yY] ]] || die "Aborted"
-fi
-
-# ─── Bootstrap ──────────────────────────────────────────────────────────────
-
-# Only on a database with no history: the shims exist so the Supabase-era
-# migrations can replay, and a later migration drops them again. Re-running this
-# on a migrated database would recreate what that migration deliberately removed.
-if [[ -z "$APPLIED" ]]; then
-  log "Fresh database — applying $BOOTSTRAP_FILE"
-  psql_q --single-transaction -f "$BOOTSTRAP_FILE"
 fi
 
 # ─── Apply ──────────────────────────────────────────────────────────────────

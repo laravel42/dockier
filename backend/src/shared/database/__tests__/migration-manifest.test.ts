@@ -39,10 +39,13 @@ describe("MIGRATION_VERSIONS", () => {
     expect(new Set(MIGRATION_VERSIONS).size).toBe(MIGRATION_VERSIONS.length);
   });
 
-  it("omits 0074, which is a deliberately reserved gap with no file", () => {
-    // This is why pending migrations are a set difference rather than a max
-    // comparison: 0074 will never be applied because it does not exist.
-    expect(MIGRATION_VERSIONS).not.toContain("0074");
-    expect(MIGRATION_VERSIONS).toContain("0075");
+  it("starts at the baseline and ignores migrations/legacy", () => {
+    // 0000_baseline.sql replaced 0003-0100, which now sit unapplied in
+    // `migrations/legacy/` as the historical record. A database migrated before
+    // the baseline existed carries those versions in its ledger as well, which is
+    // why pending migrations are a set difference and never a max comparison.
+    expect(MIGRATION_VERSIONS[0]).toBe("0000");
+    expect(MIGRATION_VERSIONS).not.toContain("0075");
+    expect(readdirSync(join(migrationsDir, "legacy")).length).toBeGreaterThan(80);
   });
 });
