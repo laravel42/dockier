@@ -30,32 +30,32 @@ vi.mock("../../../shared/config.js", () => ({
   env: mockEnv,
 }));
 
-// Mock Supabase client
+// Mock the database client. No `auth` member: the client no longer has one — the
+// email code is this product's own now, issued and checked by domain/email-otp.ts.
 const mockFrom = vi.fn();
-const mockAuth = {
-  signInWithOtp: vi.fn(),
-  verifyOtp: vi.fn(),
-  admin: { getUserById: vi.fn() },
-};
 
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: {
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: {
     from: (...args: unknown[]) => mockFrom(...args),
-    auth: mockAuth,
   },
+}));
+
+const mockIssueEmailCode = vi.fn();
+vi.mock("../domain/email-otp.js", () => ({
+  issueEmailCode: (...args: unknown[]) => mockIssueEmailCode(...args),
 }));
 
 // Mock domain modules to isolate route-level behavior
 const mockPerformDemoLogin = vi.fn();
 const mockPerformPasswordLogin = vi.fn();
-const mockThrowAuthError = vi.fn();
 const mockVerifyOtpAndProvision = vi.fn();
+const mockFindUserIdByEmail = vi.fn();
 
 vi.mock("../domain/registration.js", () => ({
   performDemoLogin: (...args: unknown[]) => mockPerformDemoLogin(...args),
   performPasswordLogin: (...args: unknown[]) => mockPerformPasswordLogin(...args),
-  throwAuthError: (...args: unknown[]) => mockThrowAuthError(...args),
   verifyOtpAndProvision: (...args: unknown[]) => mockVerifyOtpAndProvision(...args),
+  findUserIdByEmail: (...args: unknown[]) => mockFindUserIdByEmail(...args),
 }));
 
 const mockListMembershipsForUser = vi.fn();
@@ -152,8 +152,8 @@ describe("POST /auth/demo-login", () => {
 });
 
 describe("POST /auth/passwordless/start", () => {
-  it("returns success for valid email", async () => {
-    mockAuth.signInWithOtp.mockResolvedValue({ error: null });
+  it("issues a code for an email that has an account", async () => {
+    mockFindUserIdByEmail.mockResolvedValue(TEST_USER_ID);
 
     const res = await app.inject({
       method: "POST",
@@ -163,6 +163,7 @@ describe("POST /auth/passwordless/start", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().success).toBe(true);
+    expect(mockIssueEmailCode).toHaveBeenCalledWith({ email: "user@example.com", purpose: "sign_in" });
   });
 
   it("returns 400 for invalid email", async () => {
@@ -175,20 +176,21 @@ describe("POST /auth/passwordless/start", () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it("returns 429 when rate limited by Supabase", async () => {
-    mockAuth.signInWithOtp.mockResolvedValue({ error: { message: "rate limit exceeded" } });
-    const { DomainError } = await import("../../../shared/supabase/errors.js");
-    mockThrowAuthError.mockImplementation((_msg: string) => {
-      throw new DomainError("Too many attempts", "too_many_requests");
-    });
+  // The answer must not depend on whether the address has an account, or this
+  // unauthenticated endpoint becomes a way to enumerate users. No code is issued
+  // either, so there is nothing to guess against.
+  it("answers the same for an unknown email and issues no code", async () => {
+    mockFindUserIdByEmail.mockResolvedValue(null);
 
     const res = await app.inject({
       method: "POST",
       url: "/auth/passwordless/start",
-      payload: { email: "user@example.com" },
+      payload: { email: "nobody@example.com" },
     });
 
-    expect(res.statusCode).toBe(429);
+    expect(res.statusCode).toBe(200);
+    expect(res.json().success).toBe(true);
+    expect(mockIssueEmailCode).not.toHaveBeenCalled();
   });
 });
 

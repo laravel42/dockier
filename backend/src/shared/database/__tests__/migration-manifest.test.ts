@@ -1,5 +1,5 @@
 /**
- * The manifest must match `supabase/migrations/` exactly.
+ * The manifest must match `migrations/` exactly.
  *
  * Without this, adding a migration and forgetting to regenerate the manifest
  * would leave `/readyz` reporting `ready` against a database that is missing
@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { MIGRATION_VERSIONS } from "../migration-manifest.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const migrationsDir = join(here, "..", "..", "..", "..", "..", "supabase", "migrations");
+const migrationsDir = join(here, "..", "..", "..", "..", "..", "migrations");
 
 function versionsOnDisk(): string[] {
   return readdirSync(migrationsDir)

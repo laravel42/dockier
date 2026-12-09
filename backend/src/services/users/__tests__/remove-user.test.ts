@@ -1,15 +1,18 @@
 /**
- * removeUser must take a person out of ONE organization. Memberships cascade
- * from auth.users, so deleting the account is only safe when none is left.
+ * removeUser must take a person out of ONE organization. Memberships cascade from
+ * the user row, so deleting the account is only safe when none is left.
+ *
+ * The account used to live in Supabase's `auth.users` as well, and these tests
+ * watched that second delete. There is one row now, so what they watch is the
+ * delete against `users`.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TEST_TENANT_ID, TEST_USER_ID, TEST_ROLE_ID, createTestEnv } from "../../../shared/__tests__/test-helpers.js";
 
 vi.mock("../../../shared/config.js", () => ({ env: createTestEnv() }));
 const mockFrom = vi.fn();
-const deleteUser = vi.fn(async () => ({ error: null }));
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: (...args: unknown[]) => mockFrom(...args), auth: { admin: { deleteUser } } },
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: { from: (...args: unknown[]) => mockFrom(...args) },
 }));
 const { removeUser } = await import("../domain/users.js");
 
@@ -53,23 +56,24 @@ describe("removeUser", () => {
   it("keeps the account of someone who is still a member elsewhere", async () => {
     const usersCalls = setup([{ organization_id: "other-org", status: "active" }]);
     await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
-    expect(deleteUser).not.toHaveBeenCalled();
     expect(usersCalls.some((c) => c.startsWith("delete"))).toBe(false);
     expect(usersCalls.find((c) => c.startsWith("update"))).toContain('"organization_id":"other-org"');
   });
 
   it("keeps the account when the only other membership is not active", async () => {
-    setup([{ organization_id: "other-org", status: "invited" }]);
+    const usersCalls = setup([{ organization_id: "other-org", status: "invited" }]);
     await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
-    expect(deleteUser).not.toHaveBeenCalled();
+    expect(usersCalls.some((c) => c.startsWith("delete"))).toBe(false);
   });
 
   it("deletes the account once no membership is left", async () => {
-    setup([]);
+    const usersCalls = setup([]);
     await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
-    expect(deleteUser).toHaveBeenCalledWith(TARGET);
+    expect(usersCalls.some((c) => c.startsWith("delete"))).toBe(true);
+    expect(usersCalls.join(" ")).toContain(TARGET);
   });
   it("removes a listed user who has no membership row at all", async () => {
+    const usersCalls: string[] = [];
     let membershipCall = 0;
     mockFrom.mockImplementation((table: string) => {
       if (table === "organization_memberships") {
@@ -78,10 +82,10 @@ describe("removeUser", () => {
         return chain({ data: membershipCall === 1 ? null : [], error: null });
       }
       // users: the role-less lookup finds the row in this tenant
-      return chain({ data: { id: TARGET }, error: null });
+      return chain({ data: { id: TARGET }, error: null }, usersCalls);
     });
     await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
-    expect(deleteUser).toHaveBeenCalledWith(TARGET);
+    expect(usersCalls.some((c) => c.startsWith("delete"))).toBe(true);
   });
   it("still 404s for a user of another organization", async () => {
     mockFrom.mockImplementation(() => chain({ data: null, error: null }));

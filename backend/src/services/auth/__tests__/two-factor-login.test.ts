@@ -8,10 +8,17 @@ import { TEST_USER_ID, TEST_EMAIL, TEST_TENANT_ID, createTestEnv } from "../../.
 
 vi.mock("../../../shared/config.js", () => ({ env: createTestEnv({ ENV_ENCRYPTION_KEY: "a".repeat(64) }) }));
 
-const verifyOtp = vi.fn();
 const mockFrom = vi.fn();
-vi.mock("../../../shared/supabase/client.js", () => ({
-  supabaseAdmin: { from: (...a: unknown[]) => mockFrom(...a), auth: { verifyOtp: (...a: unknown[]) => verifyOtp(...a) } },
+vi.mock("../../../shared/database/client.js", () => ({
+  dbClient: { from: (...a: unknown[]) => mockFrom(...a) },
+}));
+
+// The email code is verified by its own module, exercised in email-otp.test.ts.
+// What this file is about starts after that step: whether a correct code alone
+// issues a session when the account has a second factor.
+const verifyEmailCode = vi.fn();
+vi.mock("../domain/email-otp.js", () => ({
+  verifyEmailCode: (...a: unknown[]) => verifyEmailCode(...a),
 }));
 vi.mock("../domain/membership.js", () => ({
   listMembershipsForUser: vi.fn(async () => [
@@ -43,7 +50,9 @@ function chain() {
   c.update = vi.fn((u: Record<string, unknown>) => { pending = u; return c; });
   c.or = vi.fn((f: string) => { orFilter = f; return c; });
   c.contains = vi.fn((_col: string, v: string[]) => { containsHash = v[0]!; return c; });
-  c.maybeSingle = vi.fn(async () => ({ data: userRow, error: null }));
+  // `id` is always present: `findUserIdByEmail` reads this same row to resolve the
+  // account from the address, now that ids are not handed down by Supabase.
+  c.maybeSingle = vi.fn(async () => ({ data: { id: TEST_USER_ID, ...userRow }, error: null }));
   c.then = (resolve: (v: unknown) => void) => {
     if (!pending) return resolve({ data: null, error: null });
     const last = userRow.two_factor_last_counter as number | null | undefined;
@@ -76,13 +85,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   updates.length = 0;
   mockFrom.mockImplementation(() => chain());
-  verifyOtp.mockResolvedValue({ data: { user: { id: TEST_USER_ID, email: TEST_EMAIL, user_metadata: {} } }, error: null });
+  verifyEmailCode.mockResolvedValue({ email: TEST_EMAIL, purpose: "sign_in", metadata: {} });
 });
 
 describe("sign-in with 2FA enabled", () => {
   it("issues no session after the email code, only a challenge", async () => {
     userRow = { two_factor_enabled: true };
-    const res = await verifyOtpAndProvision({ email: TEST_EMAIL, token: "123456", type: "email" });
+    const res = await verifyOtpAndProvision({ email: TEST_EMAIL, token: "123456" });
     expect(res).toMatchObject({ twoFactorRequired: true });
     expect("session" in res).toBe(false);
     // The challenge must not work as an API token.
@@ -91,23 +100,23 @@ describe("sign-in with 2FA enabled", () => {
 
   it("issues a session for a valid authenticator code", async () => {
     userRow = { two_factor_enabled: true, two_factor_secret_encrypted: encryptJson(SECRET), two_factor_recovery_codes: [] };
-    const { challengeToken } = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1", type: "email" })) as { challengeToken: string };
+    const { challengeToken } = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1" })) as { challengeToken: string };
     const res = await completeTwoFactorLogin(challengeToken, currentTotp(SECRET));
     expect(verifyAuthToken(res.session.token)).toMatchObject({ userId: TEST_USER_ID, tenantId: TEST_TENANT_ID });
   });
 
   it("refuses the same authenticator code a second time", async () => {
     userRow = { two_factor_enabled: true, two_factor_secret_encrypted: encryptJson(SECRET), two_factor_recovery_codes: [], two_factor_last_counter: null };
-    const first = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1", type: "email" })) as { challengeToken: string };
+    const first = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1" })) as { challengeToken: string };
     const code = currentTotp(SECRET);
     await completeTwoFactorLogin(first.challengeToken, code);
-    const second = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1", type: "email" })) as { challengeToken: string };
+    const second = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1" })) as { challengeToken: string };
     await expect(completeTwoFactorLogin(second.challengeToken, code)).rejects.toMatchObject({ code: "unauthorized" });
   });
 
   it("refuses a wrong code and a forged challenge", async () => {
     userRow = { two_factor_enabled: true, two_factor_secret_encrypted: encryptJson(SECRET), two_factor_recovery_codes: [] };
-    const { challengeToken } = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1", type: "email" })) as { challengeToken: string };
+    const { challengeToken } = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1" })) as { challengeToken: string };
     await expect(completeTwoFactorLogin(challengeToken, "000000")).rejects.toMatchObject({ code: "unauthorized" });
     await expect(completeTwoFactorLogin("not-a-token", currentTotp(SECRET))).rejects.toMatchObject({ code: "unauthorized" });
   });
@@ -115,7 +124,7 @@ describe("sign-in with 2FA enabled", () => {
   it("accepts a recovery code once and removes it", async () => {
     const { codes, hashes } = generateRecoveryCodes();
     userRow = { two_factor_enabled: true, two_factor_secret_encrypted: encryptJson(SECRET), two_factor_recovery_codes: hashes };
-    const { challengeToken } = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1", type: "email" })) as { challengeToken: string };
+    const { challengeToken } = (await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1" })) as { challengeToken: string };
     await completeTwoFactorLogin(challengeToken, codes[0]!.toLowerCase());
     const saved = updates.find((u) => "two_factor_recovery_codes" in u)!.two_factor_recovery_codes as string[];
     expect(saved).toHaveLength(9);
@@ -144,7 +153,7 @@ describe("sign-in with 2FA enabled", () => {
 
   it("signs in without a challenge when 2FA is off", async () => {
     userRow = { two_factor_enabled: false };
-    const res = await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1", type: "email" });
+    const res = await verifyOtpAndProvision({ email: TEST_EMAIL, token: "1" });
     expect("session" in res).toBe(true);
   });
 });

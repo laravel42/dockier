@@ -16,18 +16,17 @@ import {
   registerStartResponseSchema,
 } from "../schemas.js";
 import { env } from "../../../shared/config.js";
-import { resolveSupabaseSecretKey } from "../../../shared/supabase/keys.js";
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
 import { emailRateLimit, rateLimit } from "../../../shared/http/rate-limit.js";
 import {
   listMembershipsForUser,
   getAuthenticatedUser,
 } from "../domain/membership.js";
+import { issueEmailCode } from "../domain/email-otp.js";
 import {
+  findUserIdByEmail,
   performDemoLogin,
   performPasswordLogin,
   verifyOtpAndProvision,
-  throwAuthError,
 } from "../domain/registration.js";
 
 /**
@@ -89,8 +88,6 @@ export async function registerAuthenticationRoutes(app: FastifyInstance) {
       return await performPasswordLogin({
         email: request.body.email,
         password: request.body.password,
-        supabaseUrl: env.SUPABASE_URL,
-        supabaseSecretKey: resolveSupabaseSecretKey(env),
       });
     },
   );
@@ -103,23 +100,21 @@ export async function registerAuthenticationRoutes(app: FastifyInstance) {
       preHandler: authStartLimit,
       schema: {
         tags: ["auth"],
-        summary: "Start passwordless signup via Supabase OTP/magic link",
+        summary: "Start signup by emailing a one-time code",
         body: registerStartBodySchema,
         response: { 200: registerStartResponseSchema },
       },
     },
     async (request) => {
-      const { error } = await supabaseAdmin.auth.signInWithOtp({
+      // The name and workspace name are stored with the code, because they are
+      // collected here and needed at verify time. They used to live in Supabase's
+      // `user_metadata`; there is no such place any more.
+      await issueEmailCode({
         email: request.body.email,
-        // No caller-supplied redirect: Supabase uses the configured Site URL, so a
-        // magic link can never be pointed at another host.
-        options: {
-          shouldCreateUser: true,
-          data: { display_name: request.body.displayName, tenant_name: request.body.tenantName },
-        },
+        purpose: "sign_up",
+        metadata: { displayName: request.body.displayName, tenantName: request.body.tenantName },
       });
-      if (error) throwAuthError(error.message);
-      return { success: true as const, message: "Signup started. Check your email for OTP or magic link." };
+      return { success: true as const, message: "Signup started. Check your email for the code." };
     },
   );
 
@@ -131,18 +126,20 @@ export async function registerAuthenticationRoutes(app: FastifyInstance) {
       preHandler: authStartLimit,
       schema: {
         tags: ["auth"],
-        summary: "Start passwordless authentication via Supabase email OTP/magic link",
+        summary: "Start sign-in by emailing a one-time code",
         body: z.object({ email: z.email() }),
         response: { 200: z.object({ success: z.literal(true), message: z.string() }) },
       },
     },
     async (request) => {
-      const { error } = await supabaseAdmin.auth.signInWithOtp({
-        email: request.body.email,
-        options: { shouldCreateUser: false },
-      });
-      if (error) throwAuthError(error.message);
-      return { success: true as const, message: "Passwordless sign-in started. Check your email for OTP or magic link." };
+      // An unknown address gets the same answer and no email. Reporting "no such
+      // user" here — which the Supabase call it replaces did — turns an
+      // unauthenticated endpoint into a way to test whether an address has an
+      // account. No code is issued either, so there is nothing to brute force.
+      if (await findUserIdByEmail(request.body.email)) {
+        await issueEmailCode({ email: request.body.email, purpose: "sign_in" });
+      }
+      return { success: true as const, message: "If that email has an account, a sign-in code is on its way." };
     },
   );
 
@@ -154,11 +151,14 @@ export async function registerAuthenticationRoutes(app: FastifyInstance) {
       preHandler: [authVerifyLimit, authVerifyEmailLimit],
       schema: {
         tags: ["auth"],
-        summary: "Verify OTP/magic link token and issue tenant-scoped API JWT",
+        summary: "Verify the email code and issue a tenant-scoped API JWT",
+        // No `type`: it carried Supabase's "email" | "magiclink" | "signup" and let
+        // the caller declare at verify time whether this was a signup. Whether an
+        // account may be created now comes from the code itself. Zod strips the
+        // field, so a client still sending it keeps working.
         body: z.object({
           email: z.email(),
           token: z.string().min(4).max(100),
-          type: z.enum(["email", "magiclink", "signup"]).default("email"),
           tenantSlug: z.string().min(2).max(60).optional(),
           tenantName: z.string().min(2).max(120).optional(),
         }),
@@ -175,7 +175,6 @@ export async function registerAuthenticationRoutes(app: FastifyInstance) {
       return await verifyOtpAndProvision({
         email: request.body.email,
         token: request.body.token,
-        type: request.body.type,
         tenantSlug: request.body.tenantSlug,
         tenantName: request.body.tenantName,
       });

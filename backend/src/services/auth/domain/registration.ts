@@ -1,9 +1,12 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
+import { randomUUID } from "node:crypto";
+import { compare } from "bcryptjs";
+import { dbClient } from "../../../shared/database/client.js";
 import { nowIso } from "../../../shared/utils/time.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError } from "../../../shared/supabase/query.js";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError } from "../../../shared/database/query.js";
 import { seedDefaultRoles } from "../../roles/seed.js";
 import { listMembershipsForUser, type Membership } from "./membership.js";
+import { verifyEmailCode, type OtpMetadata } from "./email-otp.js";
 import { signTenantToken, signTwoFactorChallenge, verifyTwoFactorChallenge, type TwoFactorChallenge } from "./session.js";
 import { isTwoFactorEnabled, verifySecondFactor } from "./two-factor.js";
 import { emit } from "../../../shared/events.js";
@@ -12,76 +15,26 @@ export const RegistrationError = createDomainErrorClass<"unauthorized" | "forbid
 export type RegistrationError = InstanceType<typeof RegistrationError>;
 
 /**
- * Classify Supabase auth errors into user-friendly messages.
- */
-export function classifyAuthError(message: string): { status: "rate_limit" | "forbidden" | "bad_request"; userMessage: string } {
-  if (/rate limit|over_email_send_rate_limit|security purposes/i.test(message)) {
-    return { status: "rate_limit", userMessage: "Email rate limit exceeded. Please wait about 60 seconds before requesting another code." };
-  }
-  if (/signups?\s*(are)?\s*disabled|not allowed/i.test(message)) {
-    return { status: "forbidden", userMessage: "Signups are disabled in Supabase Auth. Enable email signups to allow registration." };
-  }
-  return { status: "bad_request", userMessage: message };
-}
-
-/**
- * Classify a Supabase auth error and throw the corresponding domain error.
- * Maps rate_limit → too_many_requests, forbidden → forbidden, bad_request → bad_request.
+ * Find a user id by email.
  *
- * Use in route handlers instead of inline classification + app.httpErrors.
+ * `public.users` is now the only user directory. It used to be a cache in front of
+ * Supabase's `auth.users`, with a `listUsers` scan behind it for the case where the
+ * two had drifted apart — a case that cannot exist once there is one table.
+ * `users.email` is UNIQUE, so this is a single indexed lookup.
  */
-export function throwAuthError(message: string): never {
-  const classified = classifyAuthError(message);
-  const codeMap = { rate_limit: "too_many_requests", forbidden: "forbidden", bad_request: "bad_request" } as const;
-  throw new RegistrationError(classified.userMessage, codeMap[classified.status]);
-}
-
-/**
- * Find a Supabase auth user by email.
- *
- * Strategy (fast path first):
- * 1. Check the public.users table (single indexed query, O(1))
- * 2. Fall back to a single-page auth.admin.listUsers scan if not in public.users
- *    (covers edge cases where auth user exists but public record doesn't yet)
- */
-export async function findAuthUserIdByEmail(email: string): Promise<string | null> {
-  const lowerEmail = email.toLowerCase();
-
-  // Fast path: check public.users table (indexed by email)
-  const { data: publicUser } = await supabaseAdmin
+export async function findUserIdByEmail(email: string): Promise<string | null> {
+  const { data, error } = await dbClient
     .from("users")
     .select("id")
-    .eq("email", lowerEmail)
+    .eq("email", email.toLowerCase())
     .maybeSingle();
-  if (publicUser?.id) return publicUser.id;
-
-  // Fallback: single-page lookup via Supabase auth admin API.
-  // The admin listUsers API doesn't support email filtering natively,
-  // but a single page of 1000 covers the demo/seed scenarios where this
-  // function is actually needed (public.users miss = very few auth users).
-  const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  if (error) throw new RegistrationError("Failed to search auth users", "internal", error);
-  const matched = data.users.find((user) => (user.email ?? "").toLowerCase() === lowerEmail);
-  return matched?.id ?? null;
+  throwOnError(error, RegistrationError, { internalMsg: "Failed to look up user" });
+  return data?.id ?? null;
 }
 
-/**
- * Resolve or create a demo auth user for development.
- */
-export async function resolveDemoAuthUser(email: string): Promise<string> {
-  const existing = await findAuthUserIdByEmail(email);
-  if (existing) return existing;
-
-  const { data, error } = await supabaseAdmin.auth.admin.createUser({
-    email,
-    password: `Demo-${Date.now()}-Aa1!`,
-    email_confirm: true,
-    user_metadata: { display_name: "Demo User", demo_user: true },
-  });
-  if (error || !data.user?.id) {
-    throw new RegistrationError("Unable to create demo auth user", "internal", error);
-  }
-  return data.user.id;
+/** The demo user's id, created on first use. Development only. */
+export async function resolveDemoUserId(email: string): Promise<string> {
+  return (await findUserIdByEmail(email)) ?? randomUUID();
 }
 
 export interface DemoLoginResult {
@@ -99,21 +52,24 @@ export async function performDemoLogin(): Promise<DemoLoginResult> {
   const demoTenantName = "Demo Workspace";
   const demoTenantSlug = "demo-workspace";
   const now = nowIso();
-  const demoUserId = await resolveDemoAuthUser(demoEmail);
+  const demoUserId = await resolveDemoUserId(demoEmail);
 
-  const { error: userError } = await supabaseAdmin.from("users").upsert(
+  // On `email`, not `id`: the id is generated when the demo user does not exist yet,
+  // so conflicting on it would insert a second row for the same address and hit the
+  // UNIQUE index on email instead.
+  const { error: userError } = await dbClient.from("users").upsert(
     { id: demoUserId, email: demoEmail, name: demoName, organization_id: null, created_at: now },
-    { onConflict: "id" },
+    { onConflict: "email" },
   );
   throwOnError(userError, RegistrationError, { internalMsg: "Failed to upsert demo user" });
 
-  const { error: orgError } = await supabaseAdmin.from("organizations").upsert(
+  const { error: orgError } = await dbClient.from("organizations").upsert(
     { id: demoTenantId, name: demoTenantName, slug: demoTenantSlug, created_by: demoUserId },
     { onConflict: "id" },
   );
   throwOnError(orgError, RegistrationError, { internalMsg: "Failed to upsert demo organization" });
 
-  const { error: syncError } = await supabaseAdmin
+  const { error: syncError } = await dbClient
     .from("users")
     .update({ organization_id: demoTenantId, updated_at: now })
     .eq("id", demoUserId);
@@ -125,13 +81,13 @@ export async function performDemoLogin(): Promise<DemoLoginResult> {
   }
 
   // Demo org enforces a single owner. Reset memberships when the auth user id changes.
-  const { error: clearError } = await supabaseAdmin
+  const { error: clearError } = await dbClient
     .from("organization_memberships")
     .delete()
     .eq("organization_id", demoTenantId);
   throwOnError(clearError, RegistrationError, { internalMsg: "Failed to reset demo memberships" });
 
-  const { data: membership, error: membershipError } = await supabaseAdmin
+  const { data: membership, error: membershipError } = await dbClient
     .from("organization_memberships")
     .insert({
       organization_id: demoTenantId,
@@ -171,8 +127,6 @@ export async function performDemoLogin(): Promise<DemoLoginResult> {
 export interface PasswordLoginParams {
   email: string;
   password: string;
-  supabaseUrl: string;
-  supabaseSecretKey: string;
 }
 
 export interface LoginResult {
@@ -181,45 +135,38 @@ export interface LoginResult {
 }
 
 /**
- * Perform password-based login (development only).
- * Creates a disposable Supabase client to avoid tainting the shared admin session.
+ * Password login (development only — the route is gated on `ENABLE_DEV_LOGIN`).
+ *
+ * Checks bcrypt against `users.password_hash`, the column this table has always
+ * had. It used to call Supabase's `signInWithPassword`, which meant the password
+ * lived in a system this product no longer uses; it never created an account, and
+ * it still does not — a row without a hash cannot sign in this way.
  */
 export async function performPasswordLogin(params: PasswordLoginParams): Promise<LoginResult> {
-  const { createClient } = await import("@supabase/supabase-js");
-  const authClient = createClient(params.supabaseUrl, params.supabaseSecretKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const email = params.email.trim().toLowerCase();
 
-  const { data, error } = await authClient.auth.signInWithPassword({
-    email: params.email,
-    password: params.password,
-  });
-  if (error || !data.user) throw new RegistrationError(error?.message ?? "Invalid email or password", "unauthorized");
+  const { data: user, error } = await dbClient
+    .from("users")
+    .select("id, email, password_hash")
+    .eq("email", email)
+    .maybeSingle();
+  throwOnError(error, RegistrationError, { internalMsg: "Failed to look up user" });
 
-  const userId = data.user.id;
-  const email = data.user.email ?? params.email;
+  // One message for "no such user" and for "wrong password", so the endpoint does
+  // not report which addresses have an account. The hash comparison is skipped when
+  // there is no hash, which does leak timing — acceptable only because this route
+  // cannot be enabled in production.
+  const wrong = () => new RegistrationError("Invalid email or password", "unauthorized");
+  if (!user?.password_hash) throw wrong();
+  if (!(await compare(params.password, user.password_hash))) throw wrong();
 
-  // Ensure public.users record exists
-  const { data: existingUser, error: userQueryError } = await supabaseAdmin.from("users").select("id").eq("id", userId).maybeSingle();
-  if (userQueryError) throw new RegistrationError("Failed to look up user", "internal", userQueryError);
-  if (!existingUser) {
-    const displayName = data.user.user_metadata?.display_name || data.user.user_metadata?.name || email.split("@")[0];
-    const { error: insertError } = await supabaseAdmin.from("users").insert({
-      id: userId,
-      email,
-      name: displayName as string,
-      organization_id: null,
-      created_at: nowIso(),
-    });
-    if (insertError) throw new RegistrationError("Failed to create user record", "internal", insertError);
-  }
-
+  const userId = user.id;
   const memberships = await listMembershipsForUser(userId);
   const selected = memberships[0];
   if (!selected) throw new RegistrationError("No organization membership found. Contact your admin.", "forbidden");
 
   // Sync user's active org
-  const { error: syncError } = await supabaseAdmin
+  const { error: syncError } = await dbClient
     .from("users")
     .update({ organization_id: selected.tenantId, updated_at: nowIso() })
     .eq("id", userId);
@@ -238,7 +185,6 @@ export async function performPasswordLogin(params: PasswordLoginParams): Promise
 export interface VerifyOtpParams {
   email: string;
   token: string;
-  type: "email" | "magiclink" | "signup";
   tenantSlug?: string;
   tenantName?: string;
 }
@@ -248,34 +194,54 @@ export interface TwoFactorRequiredResult {
   twoFactorRequired: true;
   challengeToken: string;
 }
+
 /**
- * Verify OTP/magic link and provision user + tenant if needed.
+ * Verify the email code and provision user + tenant if needed.
  *
  * For an account with 2FA enabled no session is issued here: the email code
  * alone used to be enough, which made enabling 2FA protect nothing.
+ *
+ * There is no `type` parameter any more. It carried Supabase's
+ * `"email" | "magiclink" | "signup"` from the client, so the caller declared at
+ * verify time whether this was a signup. Whether an account may be created is now
+ * decided by the `purpose` stored when the code was issued, which is the request
+ * that actually knows.
  */
 export async function verifyOtpAndProvision(params: VerifyOtpParams): Promise<LoginResult | TwoFactorRequiredResult> {
-  const { data, error } = await supabaseAdmin.auth.verifyOtp({
-    email: params.email,
-    token: params.token,
-    type: params.type,
-  });
-  if (error || !data.user) throw new RegistrationError(error?.message ?? "Invalid OTP token", "unauthorized");
-  const userId = data.user.id;
-  const email = data.user.email ?? params.email;
-  const displayName =
-    (typeof data.user.user_metadata?.display_name === "string" && data.user.user_metadata.display_name) ||
-    (typeof data.user.user_metadata?.name === "string" && data.user.user_metadata.name) ||
-    email.split("@")[0];
-  const metadataTenantName =
-    typeof data.user.user_metadata?.tenant_name === "string" ? data.user.user_metadata.tenant_name : undefined;
+  const verified = await verifyEmailCode({ email: params.email, code: params.token });
+  const email = verified.email;
+
+  // An existing account signs in whatever the code was issued for. A code issued
+  // for sign-in cannot bring an account into being: that path exists so a typo'd
+  // address does not silently create a workspace.
+  let userId = await findUserIdByEmail(email);
+  if (!userId) {
+    if (verified.purpose !== "sign_up") {
+      throw new RegistrationError("No account for this email. Sign up first.", "unauthorized");
+    }
+    userId = randomUUID();
+  }
+
+  const displayName = resolveDisplayName(email, verified.metadata);
   const challenge: TwoFactorChallenge = {
-    userId, email, displayName, metadataTenantName, tenantSlug: params.tenantSlug, tenantName: params.tenantName,
+    userId,
+    email,
+    displayName,
+    metadataTenantName: verified.metadata.tenantName,
+    tenantSlug: params.tenantSlug,
+    tenantName: params.tenantName,
   };
+
   if (await isTwoFactorEnabled(userId)) {
     return { twoFactorRequired: true, challengeToken: signTwoFactorChallenge(challenge) };
   }
   return provisionSession(challenge);
+}
+
+/** The name given at sign-up, falling back to the local part of the address. */
+function resolveDisplayName(email: string, metadata: OtpMetadata): string {
+  const given = metadata.displayName?.trim();
+  return given || email.split("@")[0];
 }
 /** Second step of a 2FA sign-in: the challenge from the email step plus a TOTP or recovery code. */
 export async function completeTwoFactorLogin(challengeToken: string, code: string): Promise<LoginResult> {
@@ -288,10 +254,18 @@ export async function completeTwoFactorLogin(challengeToken: string, code: strin
 }
 async function provisionSession(params: TwoFactorChallenge): Promise<LoginResult> {
   const { userId, email, displayName, metadataTenantName } = params;
-  // Upsert user record
-  const { error: userError } = await supabaseAdmin.from("users").upsert(
+
+  // On `email`, not `id`: for a brand-new account the id was generated a moment
+  // ago, so conflicting on it would insert a second row for the same address and
+  // break on the UNIQUE index on email. `email` is the stable identity now that
+  // ids are no longer handed down from Supabase's auth.users.
+  //
+  // `name` is left out of the conflicting path deliberately: a returning user who
+  // renamed themselves must not have that overwritten by whatever the sign-up form
+  // once said. It is set on insert only, via the INSERT payload below.
+  const { error: userError } = await dbClient.from("users").upsert(
     { id: userId, email, name: displayName, organization_id: null, created_at: nowIso() },
-    { onConflict: "id" },
+    { onConflict: "email", ignoreDuplicates: true },
   );
   if (userError) throw new RegistrationError("Failed to upsert user record", "internal", userError);
 
@@ -309,7 +283,7 @@ async function provisionSession(params: TwoFactorChallenge): Promise<LoginResult
     const tenantSlugBase = slugifyTenant(tenantName) || "workspace";
     const tenantSlug = `${tenantSlugBase}-${userId.slice(0, 6)}`;
 
-    const { data: org, error: orgError } = await supabaseAdmin
+    const { data: org, error: orgError } = await dbClient
       .from("organizations")
       .insert({ name: tenantName, slug: tenantSlug, created_by: userId })
       .select("id,name,slug")
@@ -318,7 +292,7 @@ async function provisionSession(params: TwoFactorChallenge): Promise<LoginResult
 
     const { adminRoleId } = await seedDefaultRoles(org.id);
 
-    const { data: createdMembership, error: membershipError } = await supabaseAdmin
+    const { data: createdMembership, error: membershipError } = await dbClient
       .from("organization_memberships")
       .insert({
         organization_id: org.id,
@@ -346,7 +320,7 @@ async function provisionSession(params: TwoFactorChallenge): Promise<LoginResult
   }
 
   // Sync user's active org
-  const { error: syncError } = await supabaseAdmin
+  const { error: syncError } = await dbClient
     .from("users")
     .update({ organization_id: selected.tenantId, updated_at: nowIso() })
     .eq("id", userId);

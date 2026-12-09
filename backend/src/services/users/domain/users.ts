@@ -1,7 +1,9 @@
-import { supabaseAdmin } from "../../../shared/supabase/client.js";
-import { createDomainErrorClass } from "../../../shared/supabase/errors.js";
-import { throwOnError, unwrapQuery, normalizePagination, type PostgrestError } from "../../../shared/supabase/query.js";
-import type { Database } from "../../../shared/supabase/types.js";
+import { dbClient } from "../../../shared/database/client.js";
+import { randomUUID } from "node:crypto";
+import { hash } from "bcryptjs";
+import { createDomainErrorClass } from "../../../shared/database/errors.js";
+import { throwOnError, unwrapQuery, normalizePagination, type PostgrestError } from "../../../shared/database/query.js";
+import type { Database } from "../../../shared/database/types.js";
 import { canManageRole, invalidatePermissionCache, loadRolePermissions, type ResolvedAuth } from "../../../shared/permissions/authorization.js";
 import { logger } from "../../../shared/logger.js";
 import { nowIso } from "../../../shared/utils/time.js";
@@ -10,6 +12,9 @@ import { validateRoleAssignment, assignRoleToUser, updateUserRole } from "./role
 
 export const UsersError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal">("UsersError");
 export type UsersError = InstanceType<typeof UsersError>;
+
+/** Matches services/network/domain/network.ts, the other bcrypt caller here. */
+const BCRYPT_ROUNDS = 10;
 
 export interface CreateUserParams {
   tenantId: string;
@@ -27,35 +32,30 @@ export async function createUser(params: CreateUserParams) {
   const { tenantId, email, name, password, country, language, timezone, roleId, resolvedAuth } = params;
   if (!tenantId) throw new UsersError("Tenant ID is required", "bad_request");
 
-  // Validate role upfront if provided to prevent orphaned auth/user records on failure
+  // Validate the role upfront, so a rejected assignment cannot leave a user record behind.
   if (roleId) {
     await validateRoleAssignment(roleId, tenantId, resolvedAuth);
   }
 
-  // Create user in Supabase Auth
-  const { data: authUser, error: authError } = await supabaseAdmin.auth.admin.createUser({
-    email,
-    password: password || undefined,
-    email_confirm: true,
-    user_metadata: { display_name: name },
-  });
-  if (authError) {
-    // Surface the actual Supabase Auth error message (e.g. "User already registered",
-    // "Password should be at least 6 characters") instead of a generic message.
-    const message = authError.message || "Failed to create auth user";
-    throw new UsersError(message, "bad_request", authError);
-  }
-
-  const id = authUser.user.id;
+  // One insert, where there used to be two. The account was created in Supabase's
+  // `auth.users` and mirrored here, so every failure after the first step had to
+  // compensate by deleting the auth user — and a compensating delete that fails
+  // leaves an address that can never be registered again, because the authoritative
+  // record for it still exists in a system nothing else reads. There is now a
+  // single row: a failed insert leaves nothing.
+  const id = randomUUID();
   const now = nowIso();
 
-  // Create public.users record
-  const { error } = await supabaseAdmin.from("users").insert({
+  const { error } = await dbClient.from("users").insert({
     id,
-    email,
+    // Lowercased, because sign-in resolves the account by address and the UNIQUE
+    // index is case-sensitive. Supabase Auth normalised this for us before.
+    email: email.trim().toLowerCase(),
     name,
     organization_id: tenantId,
-    password_hash: null,
+    // An administrator creating an account does not have to set a password: sign-in
+    // is the email code. The column stays for the development-only password route.
+    password_hash: password ? await hash(password, BCRYPT_ROUNDS) : null,
     country: country ?? "",
     language: language ?? "en",
     timezone: timezone ?? "UTC",
@@ -63,8 +63,6 @@ export async function createUser(params: CreateUserParams) {
     created_at: now,
   });
   if (error) {
-    // Clean up the created auth user to prevent orphaned auth accounts
-    await supabaseAdmin.auth.admin.deleteUser(id).catch(() => {});
     if (error.code === "23505") throw new UsersError("A user with this email already exists", "bad_request");
     throw new UsersError("Failed to create user record", "internal");
   }
@@ -74,14 +72,12 @@ export async function createUser(params: CreateUserParams) {
     try {
       await assignRoleToUser(id, tenantId, roleId, resolvedAuth);
     } catch (assignError) {
-      // Clean up both the auth user and the public.users record on membership failure
-      await supabaseAdmin.from("users").delete().eq("id", id);
-      await supabaseAdmin.auth.admin.deleteUser(id).catch(() => {});
+      await dbClient.from("users").delete().eq("id", id);
       throw assignError;
     }
   }
 
-  const { data, error: fetchError } = await supabaseAdmin
+  const { data, error: fetchError } = await dbClient
     .from("users")
     .select("id,email,name,avatar_url,country,language,timezone,organization_id,created_at")
     .eq("id", id)
@@ -101,14 +97,14 @@ export async function createUser(params: CreateUserParams) {
  */
 async function isTenantMember(userId: string, tenantId: string): Promise<boolean> {
   const [membership, user] = await Promise.all([
-    supabaseAdmin
+    dbClient
       .from("organization_memberships")
       .select("id")
       .eq("organization_id", tenantId)
       .eq("user_id", userId)
       .eq("status", "active")
       .maybeSingle(),
-    supabaseAdmin.from("users").select("id").eq("id", userId).eq("organization_id", tenantId).maybeSingle(),
+    dbClient.from("users").select("id").eq("id", userId).eq("organization_id", tenantId).maybeSingle(),
   ]);
   throwOnError(membership.error, UsersError, { internalMsg: "Failed to check membership" });
   throwOnError(user.error, UsersError, { internalMsg: "Failed to look up user" });
@@ -117,7 +113,7 @@ async function isTenantMember(userId: string, tenantId: string): Promise<boolean
 
 export async function getUser(userId: string, tenantId: string) {
   if (!(await isTenantMember(userId, tenantId))) throw new UsersError("User not found", "not_found");
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await dbClient
     .from("users")
     .select("id,email,name,avatar_url,country,language,timezone,organization_id,created_at")
     .eq("id", userId)
@@ -153,11 +149,11 @@ export async function listUsers(params: ListUsersParams) {
   const { tenantId, search } = params;
   const { limit, offset } = normalizePagination(params);
   // By membership (migration 0094), not users.organization_id: see isTenantMember.
-  const listTenantUsers = supabaseAdmin.rpc as unknown as (
+  const listTenantUsers = dbClient.rpc as unknown as (
     fn: string,
     args: Record<string, unknown>,
   ) => Promise<{ data: TenantUserRow[] | null; error: PostgrestError | null }>;
-  const { data: rpcRows, error: listError } = await listTenantUsers.call(supabaseAdmin, "list_tenant_users", {
+  const { data: rpcRows, error: listError } = await listTenantUsers.call(dbClient, "list_tenant_users", {
     p_tenant: tenantId,
     p_search: search ?? "",
     p_limit: limit,
@@ -171,7 +167,7 @@ export async function listUsers(params: ListUsersParams) {
   const userIds = data.map((u) => u.id);
   if (userIds.length === 0) return { users: [], total: count };
 
-  const { data: memberships, error: membershipsError } = await supabaseAdmin
+  const { data: memberships, error: membershipsError } = await dbClient
     .from("organization_memberships")
     .select("user_id,role_id,is_owner,roles!left(name)")
     .eq("organization_id", tenantId)
@@ -224,7 +220,7 @@ export async function updateUser(params: UpdateUserParams) {
   if (params.timezone !== undefined) updates.timezone = params.timezone;
   updates.updated_at = nowIso();
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("users")
     .update(updates)
     .eq("id", userId);
@@ -235,7 +231,7 @@ export async function updateUser(params: UpdateUserParams) {
     await updateUserRole(userId, tenantId, roleId, resolvedAuth);
   }
 
-  const { data, error: fetchError } = await supabaseAdmin
+  const { data, error: fetchError } = await dbClient
     .from("users")
     .select("id,email,name,avatar_url,country,language,timezone,organization_id,created_at")
     .eq("id", userId)
@@ -261,7 +257,7 @@ export async function removeUser(params: RemoveUserParams) {
     throw new UsersError("Cannot remove yourself from the organization", "forbidden");
   }
 
-  const { data: targetMembership, error: membershipErr } = await supabaseAdmin
+  const { data: targetMembership, error: membershipErr } = await dbClient
     .from("organization_memberships")
     .select("is_owner, role_id, roles!left(system_key)")
     .eq("organization_id", tenantId)
@@ -272,7 +268,7 @@ export async function removeUser(params: RemoveUserParams) {
     // list_tenant_users also lists users with no membership whose users.organization_id is
     // this tenant (created here without a role); removal must work from the same list.
     // No membership means no role and no ownership, so there is nothing else to check.
-    const { data: roleless, error: rolelessErr } = await supabaseAdmin
+    const { data: roleless, error: rolelessErr } = await dbClient
       .from("users")
       .select("id")
       .eq("id", userId)
@@ -294,7 +290,7 @@ export async function removeUser(params: RemoveUserParams) {
     throw new UsersError("Cannot remove a user at or above your own level", "forbidden");
   }
 
-  const { error } = await supabaseAdmin
+  const { error } = await dbClient
     .from("organization_memberships")
     .delete()
     .eq("organization_id", tenantId)
@@ -310,7 +306,7 @@ export async function removeUser(params: RemoveUserParams) {
  * deleting it unconditionally wiped the user's access to every other organization.
  */
 async function cleanUpAfterMembershipRemoval(userId: string, tenantId: string): Promise<void> {
-  const { data: remaining, error } = await supabaseAdmin
+  const { data: remaining, error } = await dbClient
     .from("organization_memberships")
     .select("organization_id,status")
     .eq("user_id", userId)
@@ -320,7 +316,7 @@ async function cleanUpAfterMembershipRemoval(userId: string, tenantId: string): 
   if (remaining && remaining.length > 0) {
     // Still a member elsewhere: only move their active organization off this one.
     const next = remaining.find((m) => m.status === "active")?.organization_id ?? null;
-    const { error: moveError } = await supabaseAdmin
+    const { error: moveError } = await dbClient
       .from("users")
       .update({ organization_id: next, updated_at: nowIso() })
       .eq("id", userId)
@@ -328,14 +324,27 @@ async function cleanUpAfterMembershipRemoval(userId: string, tenantId: string): 
     throwOnError(moveError, UsersError, { internalMsg: "Failed to update the user's active organization" });
     return;
   }
-  const { error: userDeleteError } = await supabaseAdmin.from("users").delete().eq("id", userId);
+  // One delete, where there used to be two. The account also lived in Supabase's
+  // `auth.users`, and that second delete was allowed to fail with only a warning —
+  // which left an address that could never be used again, because the first delete
+  // had already removed the row that made it resolvable. `public.users` is now the
+  // whole account, so the address is free the moment this succeeds.
+  const { data: deleted, error: userDeleteError } = await dbClient
+    .from("users")
+    .delete()
+    .eq("id", userId)
+    .select("email")
+    .maybeSingle();
   throwOnError(userDeleteError, UsersError, { internalMsg: "Failed to remove user record" });
-  // Remove from Supabase Auth so the email can be re-used
-  const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(userId);
-  if (authDeleteError) {
-    // Log but don't fail — the user is already removed from the org.
-    // A dangling auth record is less critical than blocking the operation.
-    logger.warn({ userId, err: authDeleteError }, "[users] Failed to delete auth user from Supabase Auth");
+
+  // A code still live for that address would otherwise sign in as a user that no
+  // longer exists — and because a sign-up code provisions an account, it would
+  // quietly recreate one.
+  if (deleted?.email) {
+    const { error: codeError } = await dbClient.from("email_otps").delete().eq("email", deleted.email);
+    if (codeError) {
+      logger.warn({ userId, err: codeError.message }, "[users] could not discard the pending sign-in code");
+    }
   }
 }
 
