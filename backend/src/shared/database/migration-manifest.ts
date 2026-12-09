@@ -98,4 +98,5 @@ export const MIGRATION_VERSIONS: readonly string[] = [
   "0098",
   "0099",
   "0100",
+  "0101",
 ];
