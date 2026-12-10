@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { compare } from "bcryptjs";
 import { dbClient } from "../../../shared/database/client.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { createDomainErrorClass } from "../../../shared/database/errors.js";
@@ -152,55 +151,10 @@ export async function provisionFromNeonIdentity(params: {
   return provisionSession(challenge);
 }
 
-export interface PasswordLoginParams {
-  email: string;
-  password: string;
-}
-
+/** What a completed sign-in returns: this product's own session, plus where it applies. */
 export interface LoginResult {
   session: { token: string; userId: string; tenantId: string };
   memberships: Membership[];
-}
-
-/**
- * Password login (development only — the route is gated on `ENABLE_DEV_LOGIN`).
- *
- * Checks bcrypt against `users.password_hash`, the column this table has always
- * had. It used to call Supabase's `signInWithPassword`, which meant the password
- * lived in a system this product no longer uses; it never created an account, and
- * it still does not — a row without a hash cannot sign in this way.
- */
-export async function performPasswordLogin(params: PasswordLoginParams): Promise<LoginResult> {
-  const email = params.email.trim().toLowerCase();
-
-  const { data: user, error } = await dbClient
-    .from("users")
-    .select("id, email, password_hash")
-    .eq("email", email)
-    .maybeSingle();
-  throwOnError(error, RegistrationError, { internalMsg: "Failed to look up user" });
-
-  // One message for "no such user" and for "wrong password", so the endpoint does
-  // not report which addresses have an account. The hash comparison is skipped when
-  // there is no hash, which does leak timing — acceptable only because this route
-  // cannot be enabled in production.
-  const wrong = () => new RegistrationError("Invalid email or password", "unauthorized");
-  if (!user?.password_hash) throw wrong();
-  if (!(await compare(params.password, user.password_hash))) throw wrong();
-
-  const userId = user.id;
-  const memberships = await listMembershipsForUser(userId);
-  const selected = memberships[0];
-  if (!selected) throw new RegistrationError("No organization membership found. Contact your admin.", "forbidden");
-
-  return {
-    session: {
-      token: signTenantToken({ userId, email, tenantId: selected.tenantId }),
-      userId,
-      tenantId: selected.tenantId,
-    },
-    memberships,
-  };
 }
 
 export interface VerifyOtpParams {

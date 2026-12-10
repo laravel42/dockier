@@ -40,7 +40,6 @@ export type Database = {
         Row: {
           id: string;
           email: string;
-          password_hash: string | null;
           /**
            * Neon Auth `sub` claim (migration 0001, the first after the baseline).
            * NULL until the person signs in through Neon Auth. Never a foreign key:

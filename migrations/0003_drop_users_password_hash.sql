@@ -1,0 +1,31 @@
+-- Drop users.password_hash: this product stores no password.
+--
+-- Identity is Neon Auth (Managed Better Auth) plus our own TOTP second factor.
+-- Neon holds whatever credential proves who someone is; `password_hash` was the
+-- last trace of the Supabase era, when sign-in checked a bcrypt hash here.
+--
+-- Its only reader was `POST /auth/password/login`, behind `ENABLE_DEV_LOGIN`, and
+-- that route was the single sign-in path in the product that skipped the second
+-- factor: `performPasswordLogin` signed a tenant token directly instead of going
+-- through `provisionSession`, so it never consulted `isTwoFactorEnabled`. An MFA
+-- bypass kept for local convenience is how MFA stops being mandatory, and the
+-- convenience it bought is gone now that sign-in by emailed code works.
+--
+-- It was not hypothetical. The admin "Add User" form used to collect a password
+-- and bcrypt it into this column; one such hash belonged to an account that is
+-- the owner of a populated organization, while `ENABLE_DEV_LOGIN=true` sat in a
+-- local `.env`. That is one password away from full ownership without Neon Auth
+-- and without 2FA.
+--
+-- The route, the flag and `ADMIN_SEED_PASSWORD` go with it. The column is dropped
+-- rather than left empty because a credential-shaped column that nothing
+-- validates is an invitation to write to it again.
+--
+-- `bcryptjs` stays a dependency: `security_rule_credentials.password_hash` is a
+-- different table for a different purpose (nginx Basic Auth), and is untouched.
+--
+-- ORDER OF DEPLOY: ship the backend that no longer selects this column BEFORE
+-- applying this migration. A running instance that still asks for it gets a
+-- PostgREST schema-cache error on sign-in.
+
+ALTER TABLE users DROP COLUMN password_hash;

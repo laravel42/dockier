@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { hash } from "bcryptjs";
 import { z } from "zod";
 import { initConfig } from "../shared/config.js";
 import { nowIso } from "../shared/utils/time.js";
@@ -8,7 +7,6 @@ import { seedDefaultRoles } from "../services/roles/seed.js";
 
 const seederEnvSchema = z.object({
   ADMIN_SEED_EMAIL: z.email().default("admin@example.com"),
-  ADMIN_SEED_PASSWORD: z.string().min(8).optional(),
   ADMIN_SEED_DISPLAY_NAME: z.string().min(1).default("Dockier Admin"),
   ADMIN_SEED_ORG_NAME: z.string().min(2).default("Dockier"),
   ADMIN_SEED_ORG_SLUG: z
@@ -53,10 +51,6 @@ async function resolveUser(seederEnv: SeederEnv): Promise<{ userId: string; wasC
     id: randomUUID(),
     email,
     name: seederEnv.ADMIN_SEED_DISPLAY_NAME,
-    // Only when one was supplied. Without it the account signs in by email code,
-    // which is the normal path — the seeder used to invent a random password that
-    // nobody could ever use, purely because Supabase required one.
-    password_hash: seederEnv.ADMIN_SEED_PASSWORD ? await hash(seederEnv.ADMIN_SEED_PASSWORD, 10) : null,
     created_at: nowIso(),
   });
   if (insertError) throw insertError;
@@ -136,9 +130,7 @@ async function main() {
   console.log(`User: ${userId} (${wasCreated ? "created" : "existing"})`);
   console.log(`Organization: ${org.slug} (${org.id})`);
   console.log("Membership role: admin");
-  if (!seederEnv.ADMIN_SEED_PASSWORD) {
-    console.log("No ADMIN_SEED_PASSWORD set — sign in with the email code at /auth/passwordless/start.");
-  }
+  console.log("Sign in with the email code from the login page.");
 }
 
 main().catch((error) => {

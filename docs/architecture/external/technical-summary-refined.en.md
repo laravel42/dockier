@@ -117,7 +117,7 @@ The **organization** is the isolation boundary: memberships, roles, credentials 
 
 ### Authentication
 
-Supabase Auth **only verifies the email**. The session is Dockier's own HS256 JWT carrying `userId`, `email` and `tenantId`. The 2FA challenge is a token with a `purpose`, and `verifyAuthToken` rejects any token carrying one, so a challenge can never be used as a session. `ENABLE_DEV_LOGIN` opens a password login and a demo login that skip the email code and 2FA: development only.
+Supabase Auth **only verifies the email**. The session is Dockier's own HS256 JWT carrying `userId`, `email` and `tenantId`. The 2FA challenge is a token with a `purpose`, and `verifyAuthToken` rejects any token carrying one, so a challenge can never be used as a session. No path skips 2FA: the password login and the demo login that did were removed.
 
 ### Permissions
 

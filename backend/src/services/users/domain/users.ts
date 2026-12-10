@@ -48,11 +48,6 @@ export async function createUser(params: CreateUserParams) {
     // index is case-sensitive. Supabase Auth normalised this for us before.
     email: email.trim().toLowerCase(),
     name,
-    // Always NULL. Credentials live in Neon Auth, which this route cannot write
-    // to, so a password set here could not sign in anywhere — the admin form used
-    // to offer one and hand the user a string that never worked. The column stays
-    // for the development-only password route, written only by `seed-admin`.
-    password_hash: null,
     country: country ?? "",
     language: language ?? "en",
     timezone: timezone ?? "UTC",

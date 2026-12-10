@@ -143,7 +143,7 @@ La **organización** es la frontera de aislamiento: membresías, roles, credenci
 
 ### Autenticación
 
-Supabase Auth **solo verifica el correo**. La sesión es un JWT HS256 propio con `userId`, `email` y `tenantId`. El challenge de 2FA es un token con `purpose`, y `verifyAuthToken` rechaza cualquier token que lo lleve, así que un challenge nunca puede usarse como sesión. `ENABLE_DEV_LOGIN` abre un login por contraseña y uno demo que saltan el código de correo y el 2FA: solo desarrollo.
+Supabase Auth **solo verifica el correo**. La sesión es un JWT HS256 propio con `userId`, `email` y `tenantId`. El challenge de 2FA es un token con `purpose`, y `verifyAuthToken` rechaza cualquier token que lo lleve, así que un challenge nunca puede usarse como sesión. No existe ninguna vía que salte el 2FA: el login por contraseña y el demo que lo hacían se eliminaron.
 
 ### Permisos
 

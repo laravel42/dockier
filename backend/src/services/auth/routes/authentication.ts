@@ -25,53 +25,16 @@ import { issueEmailCode } from "../domain/email-otp.js";
 import { isNeonAuthConfigured, verifyNeonToken } from "../../../shared/auth/neon-identity.js";
 import {
   findUserIdByEmail,
-  performPasswordLogin,
   provisionFromNeonIdentity,
   verifyOtpAndProvision,
 } from "../domain/registration.js";
-
-/**
- * Both dev logins skip the email code and 2FA, so they need an explicit opt-in. `NODE_ENV !== "production"`
- * was not enough: config.ts defaults NODE_ENV to "development", so a deploy that never set it was open.
- */
-function devLoginEnabled(): boolean {
-  return env.ENABLE_DEV_LOGIN === "true" && env.NODE_ENV !== "production";
-}
 
 export async function registerAuthenticationRoutes(app: FastifyInstance) {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
   const authStartLimit = rateLimit({ max: 5, windowMs: 60_000, prefix: "auth-start" });
   const authVerifyLimit = rateLimit({ max: 10, windowMs: 60_000, prefix: "auth-verify" });
-  const authLoginLimit = rateLimit({ max: 10, windowMs: 60_000, prefix: "auth-login" });
   const authVerifyEmailLimit = emailRateLimit({ max: 10, windowMs: 15 * 60_000, prefix: "auth-verify-email" });
-
-  // ─── Password Login ────────────────────────────────────────────────────────
-
-  typed.post(
-    "/auth/password/login",
-    {
-      preHandler: authLoginLimit,
-      schema: {
-        tags: ["auth"],
-        summary: "Password-based login (development)",
-        body: z.object({
-          email: z.email(),
-          password: z.string().min(1).max(200),
-        }),
-        response: {
-          200: z.object({ session: authSessionSchema, memberships: z.array(membershipSchema) }),
-        },
-      },
-    },
-    async (request) => {
-      if (!devLoginEnabled()) throw app.httpErrors.forbidden("Password login is disabled.");
-      return await performPasswordLogin({
-        email: request.body.email,
-        password: request.body.password,
-      });
-    },
-  );
 
   // ─── Register Start (OTP) ─────────────────────────────────────────────────
 

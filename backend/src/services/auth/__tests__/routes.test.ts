@@ -46,12 +46,10 @@ vi.mock("../domain/email-otp.js", () => ({
 }));
 
 // Mock domain modules to isolate route-level behavior
-const mockPerformPasswordLogin = vi.fn();
 const mockVerifyOtpAndProvision = vi.fn();
 const mockFindUserIdByEmail = vi.fn();
 
 vi.mock("../domain/registration.js", () => ({
-  performPasswordLogin: (...args: unknown[]) => mockPerformPasswordLogin(...args),
   verifyOtpAndProvision: (...args: unknown[]) => mockVerifyOtpAndProvision(...args),
   findUserIdByEmail: (...args: unknown[]) => mockFindUserIdByEmail(...args),
 }));
@@ -106,24 +104,16 @@ beforeEach(async () => {
 
 // ─── Tests ─────────────────────────────────────────────────────────
 
-describe("the password login needs an explicit opt-in", () => {
-  const paths: Array<[string, Record<string, string> | undefined]> = [
-    ["/auth/password/login", { email: "a@example.com", password: "x" }],
-  ];
-
-  it.each(paths)("%s is refused unless ENABLE_DEV_LOGIN=true", async (url, payload) => {
-    mockEnv.ENABLE_DEV_LOGIN = undefined;
-    const res = await app.inject({ method: "POST", url, payload });
-    expect(res.statusCode).toBe(403);
-  });
-
-  it.each(paths)("%s is refused in production even with the flag", async (url, payload) => {
-    mockEnv.ENABLE_DEV_LOGIN = "true";
-    mockEnv.NODE_ENV = "production";
-    const res = await app.inject({ method: "POST", url, payload });
-    mockEnv.NODE_ENV = "test";
-    mockEnv.ENABLE_DEV_LOGIN = undefined;
-    expect(res.statusCode).toBe(403);
+describe("the password login is gone", () => {
+  // It was the only sign-in path that skipped the second factor, so its absence is
+  // worth asserting: a reintroduced route would be an MFA bypass, not a feature.
+  it("answers 404 for POST /auth/password/login", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/auth/password/login",
+      payload: { email: "a@example.com", password: "x" },
+    });
+    expect(res.statusCode).toBe(404);
   });
 });
 

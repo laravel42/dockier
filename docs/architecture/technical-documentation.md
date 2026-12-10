@@ -480,7 +480,7 @@ Puntos que importan:
 
 - **Supabase Auth solo verifica el correo.** La sesión que usa la API es un JWT HS256 propio, firmado con `JWT_SECRET` (mínimo 32 caracteres, porque un secreto corto se fuerza offline desde un solo token) y que contiene `userId`, `email` y `tenantId`.
 - **El challenge de 2FA es un token con `purpose`.** `verifyAuthToken` rechaza cualquier token que lleve `purpose`, de modo que un challenge nunca puede usarse como sesión.
-- **`ENABLE_DEV_LOGIN`** abre `/auth/demo-login` y `/auth/password/login`, que saltan el código de correo y el 2FA. Solo desarrollo; por defecto `false`.
+- **No hay ninguna vía que salte el 2FA.** `/auth/demo-login` y `/auth/password/login` existían tras `ENABLE_DEV_LOGIN` y firmaban la sesión sin consultar `isTwoFactorEnabled`; se eliminaron junto con la columna `users.password_hash` (migración `0003`). El segundo factor es ahora obligatorio en todos los caminos.
 - **El 2FA tiene recovery codes hasheados y un contador de último uso** (`0090`–`0092`), y el secreto en claro se eliminó del esquema.
 
 ### 8.3 Modelo de permisos
@@ -1315,7 +1315,6 @@ Variables críticas y su comportamiento en producción:
 | `DEPLOY_PROVIDER` | Default `dokploy`. Dejar sin fijar |
 | `DOKPLOY_API_URL`, `DOKPLOY_API_TOKEN`, `DOKPLOY_SSH_KEY_ID` | Requeridas para desplegar; se avisa al arrancar y se falla rápido al desplegar |
 | `DOKPLOY_DEFAULT_SERVER_IP` | **Solo para pruebas.** Registra una IP ya aprovisionada en vez de lanzar una VM. Dejar sin fijar |
-| `ENABLE_DEV_LOGIN` | `false` |
 | `API_PUBLIC_URL` | Necesaria para que push-to-deploy funcione de verdad |
 
 > **Trampa que ha costado tiempo:** el parseo de comentarios inline difiere según el cargador. El `env_file` de docker compose conserva `KEY=   # nota` como el valor literal `# nota`. Por eso `DOKPLOY_DEFAULT_SERVER_IP` tiene una regex que falla al arrancar en vez de registrar `# nota` como dirección de servidor.
