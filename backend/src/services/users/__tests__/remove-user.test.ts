@@ -57,7 +57,10 @@ describe("removeUser", () => {
     const usersCalls = setup([{ organization_id: "other-org", status: "active" }]);
     await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
     expect(usersCalls.some((c) => c.startsWith("delete"))).toBe(false);
-    expect(usersCalls.find((c) => c.startsWith("update"))).toContain('"organization_id":"other-org"');
+    // Nothing is written to `users` at all now. It used to be updated to move
+    // `organization_id` onto the remaining membership; that column is gone, so a
+    // person who is still a member elsewhere needs no bookkeeping.
+    expect(usersCalls).toHaveLength(0);
   });
 
   it("keeps the account when the only other membership is not active", async () => {
@@ -72,20 +75,19 @@ describe("removeUser", () => {
     expect(usersCalls.some((c) => c.startsWith("delete"))).toBe(true);
     expect(usersCalls.join(" ")).toContain(TARGET);
   });
-  it("removes a listed user who has no membership row at all", async () => {
+  it("404s when there is no membership row, without touching users", async () => {
+    // There is no longer a second way to belong: `createUser` always writes a
+    // membership, so no membership means not a member. This used to fall back to
+    // `users.organization_id` and delete the account.
     const usersCalls: string[] = [];
-    let membershipCall = 0;
     mockFrom.mockImplementation((table: string) => {
-      if (table === "organization_memberships") {
-        membershipCall += 1;
-        // 1: target lookup (none), 2: remaining memberships
-        return chain({ data: membershipCall === 1 ? null : [], error: null });
-      }
-      // users: the role-less lookup finds the row in this tenant
-      return chain({ data: { id: TARGET }, error: null }, usersCalls);
+      if (table === "users") return chain({ data: { id: TARGET }, error: null }, usersCalls);
+      return chain({ data: null, error: null });
     });
-    await removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor });
-    expect(usersCalls.some((c) => c.startsWith("delete"))).toBe(true);
+    await expect(
+      removeUser({ userId: TARGET, tenantId: TEST_TENANT_ID, actorUserId: TEST_USER_ID, resolvedAuth: actor }),
+    ).rejects.toThrow("not a member");
+    expect(usersCalls).toHaveLength(0);
   });
   it("still 404s for a user of another organization", async () => {
     mockFrom.mockImplementation(() => chain({ data: null, error: null }));

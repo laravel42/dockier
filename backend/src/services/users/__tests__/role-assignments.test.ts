@@ -203,40 +203,31 @@ describe("assignRoleToUser", () => {
     await expect(assignRoleToUser(TEST_USER_ID, TEST_TENANT_ID, TEST_ROLE_ID, adminAuth))
       .rejects.toThrow("Failed to create membership");
   });
+  it("inserts a roleless membership and skips role validation when roleId is null", async () => {
+    const insertMock = vi.fn().mockResolvedValue({ error: null });
+    const rolesTouched = vi.fn();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "organization_memberships") return { insert: insertMock };
+      if (table === "roles") { rolesTouched(); return mockRolesTable({ data: null, error: null }); }
+      return {};
+    });
+    await assignRoleToUser(TEST_USER_ID, TEST_TENANT_ID, null, adminAuth);
+    expect(insertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ organization_id: TEST_TENANT_ID, user_id: TEST_USER_ID, role_id: null, status: "active" }),
+    );
+    // No role to validate, so the roles table is never read. A null roleId must not
+    // be mistaken for "look up a role named null".
+    expect(rolesTouched).not.toHaveBeenCalled();
+  });
 });
 
 describe("updateUserRole", () => {
-  it("creates membership when no active membership exists", async () => {
-    const roleRow = { id: TEST_ROLE_ID, system_key: "member" };
-    const insertMock = vi.fn().mockResolvedValue({ error: null });
-
-    mockFrom.mockImplementation((table: string) => {
-      if (table === "organization_memberships") {
-        // First call: maybeSingle (lookup) → null
-        // Second call: insert (assign)
-        const chain = {
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockReturnThis(),
-          maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-          insert: insertMock,
-        };
-        return chain;
-      }
-      if (table === "roles") return mockRolesTable({ data: roleRow, error: null });
-      if (table === "users") return mockRolesTable({ data: { organization_id: TEST_TENANT_ID }, error: null });
-      return {};
-    });
-
-    await updateUserRole(TEST_USER_ID, TEST_TENANT_ID, TEST_ROLE_ID, adminAuth);
-    expect(insertMock).toHaveBeenCalled();
-  });
-  it("refuses to pull in a user who belongs to another tenant", async () => {
+  it("refuses a role update for anyone with no membership in this tenant", async () => {
     const insertMock = vi.fn().mockResolvedValue({ error: null });
     mockFrom.mockImplementation((table: string) => {
       if (table === "organization_memberships") {
         return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }), insert: insertMock };
       }
-      if (table === "users") return mockRolesTable({ data: { organization_id: "someone-elses-tenant" }, error: null });
       if (table === "roles") return mockRolesTable({ data: { id: TEST_ROLE_ID, system_key: "member" }, error: null });
       return {};
     });

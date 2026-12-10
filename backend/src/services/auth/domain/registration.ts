@@ -120,7 +120,6 @@ export async function provisionFromNeonIdentity(params: {
       email: identity.email,
       name: identity.name || identity.email.split("@")[0],
       auth_subject: identity.subject,
-      organization_id: null,
       created_at: nowIso(),
     });
     if (insertError) {
@@ -193,13 +192,6 @@ export async function performPasswordLogin(params: PasswordLoginParams): Promise
   const memberships = await listMembershipsForUser(userId);
   const selected = memberships[0];
   if (!selected) throw new RegistrationError("No organization membership found. Contact your admin.", "forbidden");
-
-  // Sync user's active org
-  const { error: syncError } = await dbClient
-    .from("users")
-    .update({ organization_id: selected.tenantId, updated_at: nowIso() })
-    .eq("id", userId);
-  if (syncError) throw new RegistrationError("Failed to sync active organization", "internal", syncError);
 
   return {
     session: {
@@ -293,7 +285,7 @@ async function provisionSession(params: TwoFactorChallenge): Promise<LoginResult
   // renamed themselves must not have that overwritten by whatever the sign-up form
   // once said. It is set on insert only, via the INSERT payload below.
   const { error: userError } = await dbClient.from("users").upsert(
-    { id: userId, email, name: displayName, organization_id: null, created_at: nowIso() },
+    { id: userId, email, name: displayName, created_at: nowIso() },
     { onConflict: "email", ignoreDuplicates: true },
   );
   if (userError) throw new RegistrationError("Failed to upsert user record", "internal", userError);
@@ -347,13 +339,6 @@ async function provisionSession(params: TwoFactorChallenge): Promise<LoginResult
     memberships = [selected];
     emit("tenant:created", { tenantId: org.id });
   }
-
-  // Sync user's active org
-  const { error: syncError } = await dbClient
-    .from("users")
-    .update({ organization_id: selected.tenantId, updated_at: nowIso() })
-    .eq("id", userId);
-  if (syncError) throw new RegistrationError("Failed to sync active organization", "internal", syncError);
 
   return {
     session: {

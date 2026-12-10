@@ -30,13 +30,21 @@ export async function validateRoleAssignment(roleId: string, tenantId: string, a
   return role;
 }
 
+/**
+ * Create the membership that records belonging to a tenant.
+ *
+ * `roleId` may be null: `organization_memberships.role_id` is nullable, so a member
+ * with no role yet is a first-class row. It has to be, because it is now the ONLY
+ * record of belonging — a user created without a role used to get no membership at
+ * all and hang off `users.organization_id` instead.
+ */
 export async function assignRoleToUser(
   userId: string,
   tenantId: string,
-  roleId: string,
+  roleId: string | null,
   resolvedAuth: ResolvedAuth,
 ) {
-  await validateRoleAssignment(roleId, tenantId, resolvedAuth);
+  if (roleId) await validateRoleAssignment(roleId, tenantId, resolvedAuth);
 
   const { error: membershipError } = await dbClient.from("organization_memberships").insert({
     organization_id: tenantId,
@@ -67,19 +75,13 @@ export async function updateUserRole(
     .maybeSingle() as { data: { is_owner: boolean; role_id: string | null; roles: { system_key: string | null } | null } | null; error: PostgrestError | null };
   throwOnError(membershipLookupError, UsersError, { internalMsg: "Failed to look up membership" });
 
-  // No active membership: only a user this tenant created without a role gets one.
-  // Anyone else would be pulled into the tenant without consent (and could then be
-  // removed, which used to delete their whole account).
+  // No membership in THIS tenant means the person does not belong to it, so a role
+  // update must not invent one: that would pull an outsider in without consent, and
+  // they could then be removed — which used to delete their whole account. The
+  // roleless case this once had to special-case no longer exists, because
+  // `createUser` always writes a membership.
   if (!targetMembership) {
-    const { data: user, error: userError } = await dbClient
-      .from("users")
-      .select("organization_id")
-      .eq("id", userId)
-      .maybeSingle();
-    throwOnError(userError, UsersError, { internalMsg: "Failed to look up user" });
-    if (user?.organization_id !== tenantId) throw new UsersError("User not found", "not_found");
-    await assignRoleToUser(userId, tenantId, roleId, resolvedAuth);
-    return;
+    throw new UsersError("User not found", "not_found");
   }
 
   if (targetMembership.is_owner) {

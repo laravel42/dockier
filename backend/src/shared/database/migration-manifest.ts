@@ -13,4 +13,5 @@
 export const MIGRATION_VERSIONS: readonly string[] = [
   "0000",
   "0001",
+  "0002",
 ];

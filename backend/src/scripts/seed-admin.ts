@@ -53,7 +53,6 @@ async function resolveUser(seederEnv: SeederEnv): Promise<{ userId: string; wasC
     id: randomUUID(),
     email,
     name: seederEnv.ADMIN_SEED_DISPLAY_NAME,
-    organization_id: null,
     // Only when one was supplied. Without it the account signs in by email code,
     // which is the normal path — the seeder used to invent a random password that
     // nobody could ever use, purely because Supabase required one.
@@ -111,11 +110,6 @@ async function main() {
   // There used to be a `profiles` upsert here too. That table existed only to
   // receive a trigger on Supabase's `auth.users`, and nothing in the product ever
   // read it, so it went with the rest of the Supabase auth schema.
-  const { error: userError } = await dbClient
-    .from("users")
-    .update({ organization_id: org.id, updated_at: nowIso() })
-    .eq("id", userId);
-  if (userError) throw userError;
 
   // 4. Seed default roles and assign admin role to membership
   const { adminRoleId } = await seedDefaultRoles(org.id);

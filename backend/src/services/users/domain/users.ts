@@ -48,7 +48,6 @@ export async function createUser(params: CreateUserParams) {
     // index is case-sensitive. Supabase Auth normalised this for us before.
     email: email.trim().toLowerCase(),
     name,
-    organization_id: tenantId,
     // Always NULL. Credentials live in Neon Auth, which this route cannot write
     // to, so a password set here could not sign in anywhere — the admin form used
     // to offer one and hand the user a string that never worked. The column stays
@@ -65,62 +64,62 @@ export async function createUser(params: CreateUserParams) {
     throw new UsersError("Failed to create user record", "internal");
   }
 
-  // Create organization membership with role
-  if (roleId) {
-    try {
-      await assignRoleToUser(id, tenantId, roleId, resolvedAuth);
-    } catch (assignError) {
-      await dbClient.from("users").delete().eq("id", id);
-      throw assignError;
-    }
+  // ALWAYS a membership row, with or without a role. It is the single record of
+  // belonging now that `users.organization_id` is gone, and `role_id` is nullable
+  // precisely so a roleless member is representable. Skipping it used to leave a
+  // person attached to the tenant by that column alone, which is what forced every
+  // query about users to carry two different membership tests.
+  try {
+    await assignRoleToUser(id, tenantId, roleId ?? null, resolvedAuth);
+  } catch (assignError) {
+    await dbClient.from("users").delete().eq("id", id);
+    throw assignError;
   }
 
   const { data, error: fetchError } = await dbClient
     .from("users")
-    .select("id,email,name,avatar_url,country,language,timezone,organization_id,created_at")
+    .select("id,email,name,avatar_url,country,language,timezone,created_at")
     .eq("id", id)
     .single();
   const created = unwrapQuery(data, fetchError, UsersError, {
     notFoundMsg: "Failed to fetch created user",
     internalMsg: "Failed to fetch created user",
   });
-  return rowToUser(created);
+  return rowToUser(created, tenantId);
 }
 
 /**
- * Whether a person belongs to a tenant: an active membership, or the roleless account
- * this tenant created (users.organization_id). users.organization_id alone is ONE value
- * per person (the organization they last signed in to), so it cannot be the test for
- * someone who belongs to two.
+ * Whether a person belongs to a tenant: one active membership row, and nothing else.
+ *
+ * This used to be an OR with `users.organization_id = tenant`, because a user created
+ * without a role got no membership. `createUser` now always writes one, so the second
+ * test has nothing left to cover — and keeping two of them is what made `removeUser`
+ * answer 404 for rows the list had just shown.
  */
 async function isTenantMember(userId: string, tenantId: string): Promise<boolean> {
-  const [membership, user] = await Promise.all([
-    dbClient
-      .from("organization_memberships")
-      .select("id")
-      .eq("organization_id", tenantId)
-      .eq("user_id", userId)
-      .eq("status", "active")
-      .maybeSingle(),
-    dbClient.from("users").select("id").eq("id", userId).eq("organization_id", tenantId).maybeSingle(),
-  ]);
-  throwOnError(membership.error, UsersError, { internalMsg: "Failed to check membership" });
-  throwOnError(user.error, UsersError, { internalMsg: "Failed to look up user" });
-  return membership.data !== null || user.data !== null;
+  const { data, error } = await dbClient
+    .from("organization_memberships")
+    .select("id")
+    .eq("organization_id", tenantId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .maybeSingle();
+  throwOnError(error, UsersError, { internalMsg: "Failed to check membership" });
+  return data !== null;
 }
 
 export async function getUser(userId: string, tenantId: string) {
   if (!(await isTenantMember(userId, tenantId))) throw new UsersError("User not found", "not_found");
   const { data, error } = await dbClient
     .from("users")
-    .select("id,email,name,avatar_url,country,language,timezone,organization_id,created_at")
+    .select("id,email,name,avatar_url,country,language,timezone,created_at")
     .eq("id", userId)
     .single();
   const user = unwrapQuery(data, error, UsersError, {
     notFoundMsg: "User not found",
     internalMsg: "Failed to fetch user",
   });
-  return { ...rowToUser(user), tenantId };
+  return rowToUser(user, tenantId);
 }
 
 export interface ListUsersParams {
@@ -138,7 +137,6 @@ interface TenantUserRow {
   country: string;
   language: string;
   timezone: string;
-  organization_id: string | null;
   created_at: string;
   total_count: number;
 }
@@ -146,7 +144,7 @@ interface TenantUserRow {
 export async function listUsers(params: ListUsersParams) {
   const { tenantId, search } = params;
   const { limit, offset } = normalizePagination(params);
-  // By membership (migration 0094), not users.organization_id: see isTenantMember.
+  // By membership only: migration 0002 dropped the roleless fallback from the RPC.
   const listTenantUsers = dbClient.rpc as unknown as (
     fn: string,
     args: Record<string, unknown>,
@@ -183,7 +181,7 @@ export async function listUsers(params: ListUsersParams) {
     users: data.map((row) => {
       const membership = membershipByUser.get(row.id);
       return {
-        ...rowToUser(row),
+        ...rowToUser(row, tenantId),
         tenantId,
         roleId: membership?.role_id ?? "",
         roleName: membership?.roles?.name ?? "",
@@ -231,14 +229,14 @@ export async function updateUser(params: UpdateUserParams) {
 
   const { data, error: fetchError } = await dbClient
     .from("users")
-    .select("id,email,name,avatar_url,country,language,timezone,organization_id,created_at")
+    .select("id,email,name,avatar_url,country,language,timezone,created_at")
     .eq("id", userId)
     .single();
   const updated = unwrapQuery(data, fetchError, UsersError, {
     notFoundMsg: "User not found",
     internalMsg: "Failed to fetch user",
   });
-  return { ...rowToUser(updated), tenantId };
+  return rowToUser(updated, tenantId);
 }
 
 export interface RemoveUserParams {
@@ -263,20 +261,7 @@ export async function removeUser(params: RemoveUserParams) {
     .maybeSingle() as { data: { is_owner: boolean; role_id: string | null; roles: { system_key: string | null } | null } | null; error: PostgrestError | null };
   throwOnError(membershipErr, UsersError, { internalMsg: "Failed to check membership" });
   if (!targetMembership) {
-    // list_tenant_users also lists users with no membership whose users.organization_id is
-    // this tenant (created here without a role); removal must work from the same list.
-    // No membership means no role and no ownership, so there is nothing else to check.
-    const { data: roleless, error: rolelessErr } = await dbClient
-      .from("users")
-      .select("id")
-      .eq("id", userId)
-      .eq("organization_id", tenantId)
-      .maybeSingle();
-    throwOnError(rolelessErr, UsersError, { internalMsg: "Failed to look up user" });
-    if (!roleless) throw new UsersError("User is not a member of this organization", "not_found");
-    invalidatePermissionCache(userId, tenantId);
-    await cleanUpAfterMembershipRemoval(userId, tenantId);
-    return;
+    throw new UsersError("User is not a member of this organization", "not_found");
   }
   if (targetMembership.is_owner) {
     throw new UsersError("Cannot remove the organization owner", "forbidden");
@@ -311,17 +296,9 @@ async function cleanUpAfterMembershipRemoval(userId: string, tenantId: string): 
     .order("created_at", { ascending: true });
   throwOnError(error, UsersError, { internalMsg: "Failed to check remaining memberships" });
   // Any membership counts, active or not: deleting the account would cascade it away too.
-  if (remaining && remaining.length > 0) {
-    // Still a member elsewhere: only move their active organization off this one.
-    const next = remaining.find((m) => m.status === "active")?.organization_id ?? null;
-    const { error: moveError } = await dbClient
-      .from("users")
-      .update({ organization_id: next, updated_at: nowIso() })
-      .eq("id", userId)
-      .eq("organization_id", tenantId);
-    throwOnError(moveError, UsersError, { internalMsg: "Failed to update the user's active organization" });
-    return;
-  }
+  // Still a member elsewhere means the account stays exactly as it is; there is no
+  // "active organization" column left to move off this tenant.
+  if (remaining && remaining.length > 0) return;
   // One delete, where there used to be two. The account also lived in Supabase's
   // `auth.users`, and that second delete was allowed to fail with only a warning —
   // which left an address that could never be used again, because the first delete

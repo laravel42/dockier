@@ -48,7 +48,6 @@ export type Database = {
            */
           auth_subject: string | null;
           name: string;
-          organization_id: string | null;
           avatar_url: string | null;
           country: string;
           language: string;
