@@ -385,19 +385,39 @@ async function resolveSubnetForType(
       );
     }
 
-    const subnets = await ec2.send(new DescribeSubnetsCommand({
-      Filters: [{ Name: "default-for-az", Values: ["true"] }],
-    }));
-    const usable = (subnets.Subnets ?? [])
-      .filter((s) => s.SubnetId && s.AvailabilityZone && zones.has(s.AvailabilityZone))
+    // Every subnet, not only the default-for-az ones: an account whose default
+    // subnets were deleted in the AZs that sell the type can still have an
+    // ordinary public subnet there (observed on a tenant account where the only
+    // default subnet left was in us-east-1e, which sells no t3).
+    const subnets = await ec2.send(new DescribeSubnetsCommand({}));
+    const all = subnets.Subnets ?? [];
+    const usable = all
+      .filter((s) => s.SubnetId && s.AvailabilityZone && zones.has(s.AvailabilityZone)
+        && (s.AvailableIpAddressCount ?? 1) > 0)
       .sort((a, b) => (a.AvailabilityZone! < b.AvailabilityZone! ? -1 : 1));
 
-    const chosen = usable[0];
+    // A default subnet first; then a non-default one in the DEFAULT VPC, which
+    // is where ensureSecurityGroup put the security group (it creates it with
+    // no VpcId) — a subnet in another VPC makes RunInstances fail with
+    // "security group and subnet belong to different networks". It must also
+    // auto-assign a public IP, since the caller waits for one and Dokploy
+    // reaches the VM over SSH. Its route to an internet gateway is NOT checked:
+    // that needs ec2:DescribeRouteTables, which the tenant policy does not
+    // grant. shortcut: a public-IP subnet without an IGW launches fine and
+    // fails later in Dokploy's setup; add the permission if that ever happens.
+    const defaultVpcId = all.find((s) => s.DefaultForAz)?.VpcId;
+    const chosen = usable.find((s) => s.DefaultForAz)
+      ?? (defaultVpcId
+        ? usable.find((s) => s.VpcId === defaultVpcId && s.MapPublicIpOnLaunch)
+        : undefined);
     if (!chosen?.SubnetId) {
-      await log(`Could not find a default subnet in an AZ offering ${instanceType}; letting EC2 choose.`);
+      await log(`Could not find a subnet in an AZ offering ${instanceType}; letting EC2 choose.`);
       return undefined;
     }
-    await log(`Using subnet ${chosen.SubnetId} (${chosen.AvailabilityZone}), which offers ${instanceType}`);
+    await log(
+      `Using ${chosen.DefaultForAz ? "subnet" : "non-default subnet"} ${chosen.SubnetId}`
+      + ` (${chosen.AvailabilityZone}), which offers ${instanceType}`,
+    );
     return chosen.SubnetId;
   } catch (err) {
     // A region with no offerings is a real failure — surface it. Anything else

@@ -112,7 +112,7 @@ function routeSend(opts: {
       case "AuthorizeSecurityGroupIngress": return Promise.resolve((opts.authorizeIngress ?? (() => ({})))());
       case "DescribeImages": return Promise.resolve((opts.describeImages ?? (() => ({ Images: [{ ImageId: "ami-newest", CreationDate: "2025-01-01T00:00:00Z" }] })))());
       case "DescribeInstanceTypeOfferings": return Promise.resolve((opts.describeInstanceTypeOfferings ?? (() => ({ InstanceTypeOfferings: [{ Location: "eu-west-1a" }, { Location: "eu-west-1b" }] })))());
-      case "DescribeSubnets": return Promise.resolve((opts.describeSubnets ?? (() => ({ Subnets: [{ SubnetId: "subnet-a", AvailabilityZone: "eu-west-1a" }, { SubnetId: "subnet-b", AvailabilityZone: "eu-west-1b" }] })))());
+      case "DescribeSubnets": return Promise.resolve((opts.describeSubnets ?? (() => ({ Subnets: [{ SubnetId: "subnet-a", AvailabilityZone: "eu-west-1a", VpcId: "vpc-1", DefaultForAz: true }, { SubnetId: "subnet-b", AvailabilityZone: "eu-west-1b", VpcId: "vpc-1", DefaultForAz: true }] })))());
       case "RunInstances": return Promise.resolve((opts.runInstances ?? (() => ({ Instances: [{ InstanceId: "i-abc" }] })))());
       case "DescribeInstances": return Promise.resolve((opts.describeInstances ?? (() => ({ Reservations: [{ Instances: [{ State: { Name: "running" }, PublicIpAddress: "1.2.3.4" }] }] })))());
       default: throw new Error(`Unexpected command: ${command.__type}`);
@@ -257,8 +257,8 @@ describe("provisionEc2Instance — availability zone", () => {
       describeInstanceTypeOfferings: () => ({ InstanceTypeOfferings: [{ Location: "eu-west-1b" }] }),
       describeSubnets: () => ({
         Subnets: [
-          { SubnetId: "subnet-noinstances", AvailabilityZone: "eu-west-1a" },
-          { SubnetId: "subnet-ok", AvailabilityZone: "eu-west-1b" },
+          { SubnetId: "subnet-noinstances", AvailabilityZone: "eu-west-1a", VpcId: "vpc-1", DefaultForAz: true },
+          { SubnetId: "subnet-ok", AvailabilityZone: "eu-west-1b", VpcId: "vpc-1", DefaultForAz: true },
         ],
       }),
     });
@@ -266,6 +266,43 @@ describe("provisionEc2Instance — availability zone", () => {
     await provisionEc2Instance(baseParams());
 
     expect(inputFor<RunInstancesInput>("RunInstances").SubnetId).toBe("subnet-ok");
+  });
+
+  it("falls back to a public non-default subnet of the default VPC", async () => {
+    // A real tenant account: the only default subnet left is in an AZ that
+    // sells no t3, and an ordinary public subnet exists in one that does.
+    routeSend({
+      describeInstanceTypeOfferings: () => ({ InstanceTypeOfferings: [{ Location: "eu-west-1b" }] }),
+      describeSubnets: () => ({
+        Subnets: [
+          { SubnetId: "subnet-default-noinstances", AvailabilityZone: "eu-west-1a", VpcId: "vpc-1", DefaultForAz: true },
+          { SubnetId: "subnet-plain", AvailabilityZone: "eu-west-1b", VpcId: "vpc-1", MapPublicIpOnLaunch: true },
+        ],
+      }),
+    });
+
+    await provisionEc2Instance(baseParams());
+
+    expect(inputFor<RunInstancesInput>("RunInstances").SubnetId).toBe("subnet-plain");
+  });
+
+  it("ignores a non-default subnet in another VPC or without a public IP", async () => {
+    // The security group is created in the default VPC, so a subnet elsewhere
+    // would fail the launch; a private subnet never reports a public IP.
+    routeSend({
+      describeInstanceTypeOfferings: () => ({ InstanceTypeOfferings: [{ Location: "eu-west-1b" }] }),
+      describeSubnets: () => ({
+        Subnets: [
+          { SubnetId: "subnet-default-noinstances", AvailabilityZone: "eu-west-1a", VpcId: "vpc-1", DefaultForAz: true },
+          { SubnetId: "subnet-other-vpc", AvailabilityZone: "eu-west-1b", VpcId: "vpc-2", MapPublicIpOnLaunch: true },
+          { SubnetId: "subnet-private", AvailabilityZone: "eu-west-1b", VpcId: "vpc-1", MapPublicIpOnLaunch: false },
+        ],
+      }),
+    });
+
+    await provisionEc2Instance(baseParams());
+
+    expect(inputFor<RunInstancesInput>("RunInstances").SubnetId).toBeUndefined();
   });
 
   it("fails with a region-level message when no AZ offers the instance type", async () => {
