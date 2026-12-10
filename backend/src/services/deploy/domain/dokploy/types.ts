@@ -247,6 +247,22 @@ export interface DeployComposeParams {
   freshVolumes?: boolean;
 }
 
+/**
+ * One container of a running stack, as `docker.getContainersByAppNameMatch`
+ * returns it. Dokploy builds these by parsing `docker ps -a --format`, so the
+ * fields are docker's own: `state` is `{{.State}}` ("running", "exited",
+ * "restarting", "created") and `status` is the human `{{.Status}}` string
+ * ("Up 14 minutes (healthy)", "Exited (1) 13 minutes ago"), which is the only
+ * place the exit code appears.
+ */
+export interface DokployContainer {
+  containerId: string;
+  /** `<composeProject>-<service>-<replica>`, e.g. "my-stack-abc123-web-1". */
+  name: string;
+  state: string;
+  status: string;
+}
+
 export type DokployBuildType =
   | "dockerfile"
   | "nixpacks"

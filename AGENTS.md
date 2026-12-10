@@ -192,11 +192,33 @@ nothing for a stack and would leave every host claimed by a deleted resource.
   `<appName>-<service>-N`; running a command means naming a service first, which the API does not
   express yet.
 
-**Status: one compose deploy has been run end to end** (2026-11-03, `laravel42/amedeusapp`, a
-single-service stack). The stack built, started and reported healthy; the URL served Traefik's 404
-because the domain was registered after the deploy, which is the ordering fixed above. Everything
-up to and including `compose.deploy` is now exercised against a real repository. Still unverified
-on a real repo: a multi-service stack, teardown, and the post-fix routing itself.
+**A "done" deploy is not a running stack, so the compose path reports container state**
+(`reportStackHealth` in `stages/deploy-compose.ts`). `compose.deploy` returns when
+`docker compose up -d` returns, which is when the containers are CREATED — a service that crashes
+on boot a second later is a completely successful deploy as far as Dokploy is concerned, and the
+user has no Dokploy access to discover otherwise. So after a successful deploy the stage waits a
+few seconds and reads `docker.getContainersByAppNameMatch` (`appName` IS the compose project name,
+because Dokploy runs compose with `-p <appName>`; it filters on the
+`com.docker.compose.project` label), then names every container that is not running. `Exited (0)`
+is deliberately not reported — a one-shot migration service finishes and stays exited — while a
+non-zero exit, a restart loop and `(unhealthy)` are. It is diagnostic only and wrapped in its own
+try/catch: it must never turn a successful deploy into a failure.
+**Deliberately NOT `verify-deploy.ts`**, the application path's URL probe: that stage reads any
+non-gateway status as "routing works, your app answered that", which is precisely wrong for a
+stack. A stopped container carries no docker labels, so Traefik drops its router and the URL
+answers Traefik's own plain-text 404 — over HTTP that is indistinguishable from the app's own 404,
+and in the container list it is unambiguous.
+
+**Status: a single-service and a multi-service compose deploy have been run end to end.**
+2026-11-03, `laravel42/amedeusapp` (one service): built, started, reported healthy; the URL served
+Traefik's 404 because the domain was registered after the deploy, which is the ordering fixed
+above. 2026-12-10, a 7-service stack (api, web, worker, scheduler, redis, db, nginx): built and
+deployed, 5 of 7 containers healthy, but `web` exited 1 on boot (its image was a Cloudflare
+Workers build running under Node — `ERR_UNSUPPORTED_ESM_URL_SCHEME`, protocol `cloudflare:`) and
+nginx died a minute later on `host not found in upstream "web:3000"`. Both repository faults, and
+the deploy log called it a success — which is what the container report above now covers. Still
+unverified on a real repo: teardown, and the post-fix routing itself (the entry container never
+ran long enough to be served).
 
 ### Custom domains for static deployments
 

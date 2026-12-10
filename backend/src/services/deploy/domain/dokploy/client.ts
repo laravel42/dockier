@@ -43,6 +43,7 @@ import type {
   DokployCompose,
   SaveComposeEnvironmentParams,
   DeployComposeParams,
+  DokployContainer,
 } from "./types.js";
 import { DokployError } from "./types.js";
 import { getErrMsg } from "../../../../shared/utils/error-message.js";
@@ -371,6 +372,35 @@ export class DokployClient {
   async listComposeDomains(composeId: string): Promise<DokployDomain[]> {
     try {
       const rows = await this.query<DokployDomain[]>("domain.byComposeId", { composeId });
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The real container states behind a compose stack.
+   *
+   * `compose.deploy` reporting "done" only means `docker compose up` returned;
+   * a container that exits a second later is still a fully successful deploy as
+   * far as Dokploy is concerned. This is the only call that tells the
+   * difference, and it is what Dokploy's own Containers tab reads.
+   *
+   * `appName` IS the compose project name — Dokploy runs compose with
+   * `-p <appName>` — which is what the `com.docker.compose.project` label
+   * filter behind this procedure matches. Passing a compose *name* or id
+   * returns an empty list rather than an error.
+   *
+   * Best-effort: [] on any failure, so a diagnostic can never break a deploy.
+   */
+  async listComposeContainers(appName: string, serverId?: string): Promise<DokployContainer[]> {
+    if (!appName) return [];
+    try {
+      const rows = await this.query<DokployContainer[]>("docker.getContainersByAppNameMatch", {
+        appName,
+        appType: "docker-compose",
+        serverId,
+      });
       return Array.isArray(rows) ? rows : [];
     } catch {
       return [];

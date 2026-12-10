@@ -25,6 +25,7 @@ function createClient(opts: {
   domains?: unknown[];
   generated?: string;
   converted?: string;
+  containers?: Array<{ containerId: string; name: string; state: string; status: string }>;
 } = {}) {
   const queue = [...(opts.deployments ?? [[{ deploymentId: "d-new", status: "done" }]])];
   let last = queue[queue.length - 1] ?? [];
@@ -41,7 +42,13 @@ function createClient(opts: {
     createDomain: vi.fn(async (p: Record<string, unknown>) => ({ host: p.host, https: false })),
     updateDomain: vi.fn(async () => undefined),
     getConvertedCompose: vi.fn(async () => opts.converted ?? "services:\n  web: {}\n"),
+    listComposeContainers: vi.fn(async () => (opts.containers ?? []) as never),
   };
+}
+
+/** A container row shaped like `docker.getContainersByAppNameMatch` returns. */
+function container(service: string, state: string, status: string) {
+  return { containerId: `c-${service}`, name: `compose-abc-${service}-1`, state, status };
 }
 
 const logLines: string[] = [];
@@ -123,6 +130,76 @@ describe("stageDeployCompose — success", () => {
     const result = await run(client);
 
     expect(result.status).toBe("done");
+  });
+});
+
+// ─── Stack health after a "done" deploy ────────────────────────────
+
+describe("stageDeployCompose — stack health", () => {
+  it("names the containers that are down, and why the URL 404s", async () => {
+    // Dokploy calls the deploy done as soon as `up` returns, so a service that
+    // crashes on boot used to be reported as a complete success with a URL.
+    const client = createClient({
+      containers: [
+        container("web", "exited", "Exited (1) 1 second ago"),
+        container("nginx", "exited", "Exited (1) 1 second ago"),
+        container("db", "running", "Up 1 minute (healthy)"),
+      ],
+    });
+
+    const result = await run(client, { entryService: "nginx" });
+
+    expect(result.status).toBe("done");
+    // appName is the compose PROJECT name; a composeId matches no containers.
+    expect(client.listComposeContainers).toHaveBeenCalledWith("compose-abc", "srv-1");
+    expect(logLines.some((l) => /2 of 3 container\(s\) are NOT running/.test(l))).toBe(true);
+    expect(logLines.some((l) => /• web: Exited \(1\)/.test(l))).toBe(true);
+    // The entry service being dead is what makes Traefik answer its own 404.
+    expect(logLines.some((l) => /404 page not found/.test(l))).toBe(true);
+  });
+
+  it("does not flag a one-shot service that exited 0", async () => {
+    // A migration job finishes and stays exited; calling that a broken stack
+    // would cry wolf on every deploy of a stack that has one.
+    const client = createClient({
+      containers: [
+        container("web", "running", "Up 2 minutes"),
+        container("migrate", "exited", "Exited (0) 1 minute ago"),
+      ],
+    });
+
+    await run(client);
+
+    expect(logLines.some((l) => /NOT running/.test(l))).toBe(false);
+    expect(logLines.some((l) => /All 2 container\(s\) are up/.test(l))).toBe(true);
+  });
+
+  it("flags a running container whose healthcheck is failing", async () => {
+    const client = createClient({
+      containers: [container("web", "running", "Up 2 minutes (unhealthy)")],
+    });
+
+    await run(client);
+
+    expect(logLines.some((l) => /• web: Up 2 minutes \(unhealthy\)/.test(l))).toBe(true);
+  });
+
+  it("stays silent when the container query comes back empty", async () => {
+    // [] means the query failed or matched nothing. Reporting "0 containers"
+    // would accuse a stack that may be perfectly healthy.
+    const client = createClient();
+
+    const result = await run(client);
+
+    expect(result.status).toBe("done");
+    expect(logLines.some((l) => /container/i.test(l))).toBe(false);
+  });
+
+  it("keeps the deploy successful when the container query throws", async () => {
+    const client = createClient();
+    client.listComposeContainers.mockRejectedValue(new Error("boom"));
+
+    await expect(run(client)).resolves.toMatchObject({ status: "done" });
   });
 });
 

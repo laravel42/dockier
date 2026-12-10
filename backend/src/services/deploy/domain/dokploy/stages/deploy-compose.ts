@@ -21,7 +21,7 @@
  */
 
 import type { DokployClient } from "../client.js";
-import type { DokployDeployment } from "../types.js";
+import type { DokployContainer, DokployDeployment } from "../types.js";
 import { sleep } from "../../../../../shared/utils/time.js";
 import { getErrMsg } from "../../../../../shared/utils/error-message.js";
 import { DOKPLOY_STAGE, stageMarker } from "../../../../../lib/logging.js";
@@ -94,6 +94,12 @@ export async function stageDeployCompose(params: {
 
     if (current?.status === "done") {
       await log(`${MARKER} ✓ Deployment successful! URL: ${appUrl || "(no public service)"}`);
+      try {
+        await reportStackHealth({ appName, serverId, entryService, client, log });
+      } catch {
+        // Diagnostics only: a successful deploy must stay successful even if
+        // the container query or a log write fails.
+      }
       return { status: "done", appUrl };
     }
 
@@ -214,6 +220,103 @@ async function resolveComposeUrl(params: {
 
 function toUrl(host: string, https: boolean): string {
   return `${https ? "https" : "http"}://${host}`;
+}
+
+// ─── Stack health after a successful deploy ──────────────────────
+
+/**
+ * How long to wait before reading container states.
+ *
+ * `docker compose up -d` returns once the containers are CREATED, so an
+ * immediate read reports a stack that is about to crash as fully running. A
+ * process that dies on boot does so within a couple of seconds.
+ *
+ * shortcut: a container that crashes later than this is reported as healthy,
+ * upgrade to a second look if that turns out to be common.
+ */
+const CONTAINER_SETTLE_MS = 8000;
+
+/**
+ * Report containers that are not running after a deploy Dokploy called "done".
+ *
+ * The compose counterpart of `verify-deploy.ts`, and deliberately not that
+ * stage: its probe reads any non-gateway status as "routing works, your app
+ * answered", which is exactly wrong here. A stopped container carries no
+ * docker labels, so Traefik drops its router and the URL answers Traefik's own
+ * plain-text "404 page not found" — indistinguishable from an app's own 404
+ * over HTTP, and unambiguous in the container list.
+ *
+ * Users have no Dokploy access, so without this the deploy log said
+ * "Deployment successful" for a stack with half its services dead.
+ *
+ * Diagnostic only: it never changes the deploy outcome.
+ */
+async function reportStackHealth(params: {
+  /** Dokploy's appName, which IS the compose project name. */
+  appName?: string;
+  serverId: string;
+  entryService?: string;
+  client: DokployClient;
+  log: (line: string) => Promise<void>;
+}): Promise<void> {
+  const { appName, serverId, entryService, client, log } = params;
+  if (!appName) return;
+
+  await sleep(CONTAINER_SETTLE_MS);
+
+  const containers = await client.listComposeContainers(appName, serverId);
+  // Empty means the query failed or matched nothing. Saying "0 containers" then
+  // would accuse a healthy stack, so say nothing at all.
+  if (containers.length === 0) return;
+
+  const broken = containers.filter(isBrokenContainer);
+  if (broken.length === 0) {
+    await log(`${MARKER} All ${containers.length} container(s) are up.`);
+    return;
+  }
+
+  await log(
+    `${MARKER} ⚠ ${broken.length} of ${containers.length} container(s) are NOT running — ` +
+    `the build succeeded, but part of the stack is down:`,
+  );
+  for (const container of broken) {
+    await log(`${MARKER}   • ${serviceNameOf(container.name, appName)}: ${container.status || container.state}`);
+  }
+
+  if (entryService && broken.some((c) => serviceNameOf(c.name, appName) === entryService)) {
+    await log(
+      `${MARKER} The public service "${entryService}" is one of them, so its URL answers Traefik's own ` +
+      `"404 page not found": a stopped container carries no routing labels, so Traefik has no route to it.`,
+    );
+  }
+  await log(
+    `${MARKER} Check that service's own container logs — the cause is inside the service, not in the deploy.`,
+  );
+}
+
+/**
+ * Whether a container state means something is wrong.
+ *
+ * `Exited (0)` is excluded on purpose: a one-shot migration or seed service
+ * finishes and stays exited, and flagging it would cry wolf on every deploy of
+ * a stack that has one. A non-zero exit, a restart loop and a failing
+ * healthcheck are all real.
+ */
+function isBrokenContainer(container: DokployContainer): boolean {
+  if (container.state === "running") return container.status.includes("(unhealthy)");
+  const exited = /^Exited \((\d+)\)/.exec(container.status);
+  if (exited) return exited[1] !== "0";
+  // created / restarting / dead / paused — none of them is serving traffic.
+  return true;
+}
+
+/** "my-stack-abc-web-1" → "web". Dokploy runs compose with `-p <appName>`. */
+function serviceNameOf(containerName: string, appName: string): string {
+  const withoutProject = containerName.startsWith(`${appName}-`)
+    ? containerName.slice(appName.length + 1)
+    : containerName;
+  // Strip the replica index only, so a service literally named "web-1" survives.
+  return withoutProject.replace(/-\d+$/, "");
 }
 
 // ─── Failure reporting ───────────────────────────────────────────
