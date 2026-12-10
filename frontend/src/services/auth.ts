@@ -13,11 +13,6 @@ export interface TwoFactorChallengeResponse {
 }
 
 export const authApi = {
-  demoLogin: () =>
-    request<AuthSessionResponse>("/auth/demo-login", {
-      method: "POST",
-      headers: { Authorization: "" },
-    }),
 
 
   startRegistration: (data: { email: string; displayName: string; tenantName?: string }) =>

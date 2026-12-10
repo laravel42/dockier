@@ -33,10 +33,6 @@ export async function findUserIdByEmail(email: string): Promise<string | null> {
   return data?.id ?? null;
 }
 
-/** The demo user's id, created on first use. Development only. */
-export async function resolveDemoUserId(email: string): Promise<string> {
-  return (await findUserIdByEmail(email)) ?? randomUUID();
-}
 
 /**
  * Turn a verified Neon Auth identity into a session in this product.
@@ -155,93 +151,6 @@ export async function provisionFromNeonIdentity(params: {
     return { twoFactorRequired: true, challengeToken: signTwoFactorChallenge(challenge) };
   }
   return provisionSession(challenge);
-}
-
-export interface DemoLoginResult {
-  session: { token: string; userId: string; tenantId: string };
-  memberships: Membership[];
-}
-
-/**
- * Perform a full demo login: resolve user, upsert org, seed roles, return session.
- */
-export async function performDemoLogin(): Promise<DemoLoginResult> {
-  const demoTenantId = "00000000-0000-4000-8000-000000000010";
-  const demoEmail = "demo@dockier.local";
-  const demoName = "Demo User";
-  const demoTenantName = "Demo Workspace";
-  const demoTenantSlug = "demo-workspace";
-  const now = nowIso();
-  const demoUserId = await resolveDemoUserId(demoEmail);
-
-  // On `email`, not `id`: the id is generated when the demo user does not exist yet,
-  // so conflicting on it would insert a second row for the same address and hit the
-  // UNIQUE index on email instead.
-  const { error: userError } = await dbClient.from("users").upsert(
-    { id: demoUserId, email: demoEmail, name: demoName, organization_id: null, created_at: now },
-    { onConflict: "email" },
-  );
-  throwOnError(userError, RegistrationError, { internalMsg: "Failed to upsert demo user" });
-
-  const { error: orgError } = await dbClient.from("organizations").upsert(
-    { id: demoTenantId, name: demoTenantName, slug: demoTenantSlug, created_by: demoUserId },
-    { onConflict: "id" },
-  );
-  throwOnError(orgError, RegistrationError, { internalMsg: "Failed to upsert demo organization" });
-
-  const { error: syncError } = await dbClient
-    .from("users")
-    .update({ organization_id: demoTenantId, updated_at: now })
-    .eq("id", demoUserId);
-  throwOnError(syncError, RegistrationError, { internalMsg: "Failed to sync demo user organization" });
-
-  const { adminRoleId } = await seedDefaultRoles(demoTenantId);
-  if (!adminRoleId) {
-    throw new RegistrationError("Failed to seed admin role for demo workspace", "internal");
-  }
-
-  // Demo org enforces a single owner. Reset memberships when the auth user id changes.
-  const { error: clearError } = await dbClient
-    .from("organization_memberships")
-    .delete()
-    .eq("organization_id", demoTenantId);
-  throwOnError(clearError, RegistrationError, { internalMsg: "Failed to reset demo memberships" });
-
-  const { data: membership, error: membershipError } = await dbClient
-    .from("organization_memberships")
-    .insert({
-      organization_id: demoTenantId,
-      user_id: demoUserId,
-      role_id: adminRoleId,
-      is_owner: true,
-      status: "active",
-    })
-    .select("id")
-    .single();
-  throwOnError(membershipError, RegistrationError, { internalMsg: "Failed to create demo membership" });
-  if (!membership) {
-    throw new RegistrationError("Failed to create demo membership", "internal");
-  }
-
-  emit("tenant:created", { tenantId: demoTenantId });
-
-  return {
-    session: {
-      token: signTenantToken({ userId: demoUserId, email: demoEmail, tenantId: demoTenantId }),
-      userId: demoUserId,
-      tenantId: demoTenantId,
-    },
-    memberships: [
-      {
-        id: membership.id,
-        tenantId: demoTenantId,
-        tenantName: demoTenantName,
-        tenantSlug: demoTenantSlug,
-        roleName: "Admin",
-        isOwner: true,
-      },
-    ],
-  };
 }
 
 export interface PasswordLoginParams {

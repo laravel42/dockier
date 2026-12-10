@@ -46,13 +46,11 @@ vi.mock("../domain/email-otp.js", () => ({
 }));
 
 // Mock domain modules to isolate route-level behavior
-const mockPerformDemoLogin = vi.fn();
 const mockPerformPasswordLogin = vi.fn();
 const mockVerifyOtpAndProvision = vi.fn();
 const mockFindUserIdByEmail = vi.fn();
 
 vi.mock("../domain/registration.js", () => ({
-  performDemoLogin: (...args: unknown[]) => mockPerformDemoLogin(...args),
   performPasswordLogin: (...args: unknown[]) => mockPerformPasswordLogin(...args),
   verifyOtpAndProvision: (...args: unknown[]) => mockVerifyOtpAndProvision(...args),
   findUserIdByEmail: (...args: unknown[]) => mockFindUserIdByEmail(...args),
@@ -108,9 +106,8 @@ beforeEach(async () => {
 
 // ─── Tests ─────────────────────────────────────────────────────────
 
-describe("dev logins need an explicit opt-in", () => {
+describe("the password login needs an explicit opt-in", () => {
   const paths: Array<[string, Record<string, string> | undefined]> = [
-    ["/auth/demo-login", undefined],
     ["/auth/password/login", { email: "a@example.com", password: "x" }],
   ];
 
@@ -130,26 +127,6 @@ describe("dev logins need an explicit opt-in", () => {
   });
 });
 
-describe("POST /auth/demo-login", () => {
-  beforeEach(() => { mockEnv.ENABLE_DEV_LOGIN = "true"; });
-  afterEach(() => { mockEnv.ENABLE_DEV_LOGIN = undefined; });
-
-  it("returns session and memberships when the flag is on", async () => {
-    const mockSession = {
-      session: { token: "test-token", userId: TEST_USER_ID, tenantId: TEST_TENANT_ID },
-      memberships: [{ id: TEST_USER_ID, tenantId: TEST_TENANT_ID, tenantName: "Test Org", tenantSlug: "test-org", roleName: "Admin", isOwner: true }],
-    };
-    mockPerformDemoLogin.mockResolvedValue(mockSession);
-
-    const res = await app.inject({ method: "POST", url: "/auth/demo-login" });
-
-    expect(res.statusCode).toBe(200);
-    const body = res.json();
-    expect(body.session).toBeDefined();
-    expect(body.memberships).toBeDefined();
-    expect(mockPerformDemoLogin).toHaveBeenCalledOnce();
-  });
-});
 
 describe("POST /auth/passwordless/start", () => {
   it("issues a code for an email that has an account", async () => {

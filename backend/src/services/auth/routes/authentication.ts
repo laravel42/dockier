@@ -25,7 +25,6 @@ import { issueEmailCode } from "../domain/email-otp.js";
 import { isNeonAuthConfigured, verifyNeonToken } from "../../../shared/auth/neon-identity.js";
 import {
   findUserIdByEmail,
-  performDemoLogin,
   performPasswordLogin,
   provisionFromNeonIdentity,
   verifyOtpAndProvision,
@@ -46,26 +45,6 @@ export async function registerAuthenticationRoutes(app: FastifyInstance) {
   const authVerifyLimit = rateLimit({ max: 10, windowMs: 60_000, prefix: "auth-verify" });
   const authLoginLimit = rateLimit({ max: 10, windowMs: 60_000, prefix: "auth-login" });
   const authVerifyEmailLimit = emailRateLimit({ max: 10, windowMs: 15 * 60_000, prefix: "auth-verify-email" });
-
-  // ─── Demo Login ────────────────────────────────────────────────────────────
-
-  typed.post(
-    "/auth/demo-login",
-    {
-      preHandler: authLoginLimit,
-      schema: {
-        tags: ["auth"],
-        summary: "Development-only demo login",
-        response: {
-          200: z.object({ session: authSessionSchema, memberships: z.array(membershipSchema) }),
-        },
-      },
-    },
-    async () => {
-      if (!devLoginEnabled()) throw app.httpErrors.forbidden("Demo login is disabled.");
-      return performDemoLogin();
-    },
-  );
 
   // ─── Password Login ────────────────────────────────────────────────────────
 

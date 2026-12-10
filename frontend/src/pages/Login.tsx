@@ -22,7 +22,7 @@ export default function Login() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
-  const { login, logout } = useAuth();
+  const { login } = useAuth();
   const { refresh: refreshPermissions } = usePermissions();
   const navigate = useNavigate();
 
@@ -88,31 +88,6 @@ export default function Login() {
     setTwoFactorCode("");
     setError("");
     setNotice("");
-  };
-
-  const demoLoginEnabled =
-    import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO_LOGIN === "true";
-
-  const handleDemoLogin = async () => {
-    setError("");
-    setNotice("");
-    setLoading(true);
-    try {
-      const res = await authApi.demoLogin();
-      login(res.session.token, res.session.userId);
-      try {
-        await authApi.getMe();
-      } catch {
-        logout();
-        throw new Error("Demo workspace setup failed. Try again or sign up for a full account.");
-      }
-      await refreshPermissions();
-      navigate("/projects");
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
   };
 
   return (
@@ -195,24 +170,6 @@ export default function Login() {
           </Button>
         )}
       </form>
-
-      {demoLoginEnabled && (
-      <Button
-        variant="outline"
-        size="lg"
-        className="w-full mt-3"
-        onClick={handleDemoLogin}
-        disabled={loading}
-      >
-        Continue in demo mode
-      </Button>
-      )}
-
-      {!demoLoginEnabled && (
-        <p className="mt-3 text-center text-xs text-muted-foreground">
-          Demo mode is for local development. Use Sign up to create a production account.
-        </p>
-      )}
 
       <p className="mt-6 text-center text-sm text-muted-foreground">
         Need an account?{" "}
