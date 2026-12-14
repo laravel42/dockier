@@ -10,14 +10,18 @@ import { MemoryRouter } from "react-router-dom";
  * in the badge and was absent from the panel until a navigation or a reload.
  */
 const list = vi.hoisted(() => vi.fn());
-vi.mock("@/services/api", () => ({ notificationsApi: { list } }));
-vi.mock("../services/api", () => ({ notificationsApi: { list } }));
+const markRead = vi.hoisted(() => vi.fn());
+vi.mock("@/services/api", () => ({ notificationsApi: { list, markRead } }));
+vi.mock("../services/api", () => ({ notificationsApi: { list, markRead } }));
 // The badge's own request would otherwise land in the same spy.
 vi.mock("../hooks/useInAppNotificationsEnabled", () => ({
   useInAppNotificationsEnabled: () => ({ enabled: false, loading: false }),
 }));
-// Rendered closed by the dropdown, but its body still calls useToast, which
-// throws without a provider. Not what these assert.
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }));
+vi.mock("@/context/useToast", () => ({ useToast: () => toast }));
+vi.mock("../context/useToast", () => ({ useToast: () => toast }));
+// Always rendered by the dropdown, just closed. Radix and a second list fetch are
+// not what these assert.
 vi.mock("../components/NotificationDrawer", () => ({ default: () => null }));
 
 const NotificationDropdown = (await import("../components/NotificationDropdown")).default;
@@ -64,5 +68,49 @@ describe("NotificationDropdown", () => {
     await user.click(bell);
 
     expect(await screen.findByText("Deployment succeeded")).toBeInTheDocument();
+  });
+
+  it("tells the badge to recount only once the write has landed", async () => {
+    // Both used to go out together, so a count computed before the PUT committed
+    // still counted this notification as unread and the badge stayed stale for a
+    // whole 60 s poll.
+    list.mockResolvedValue(page("Infrastructure torn down"));
+    let land = () => {};
+    markRead.mockImplementation(() => new Promise<void>((resolve) => { land = resolve; }));
+    const recounts: string[] = [];
+    const onRecount = () => recounts.push("asked");
+    window.addEventListener("dockier:notifications-read", onRecount);
+    const user = userEvent.setup();
+
+    try {
+      render(<MemoryRouter><NotificationDropdown /></MemoryRouter>);
+      await user.click(screen.getByRole("button", { name: "Notifications" }));
+      await user.click(await screen.findByText("Infrastructure torn down"));
+
+      await waitFor(() => expect(markRead).toHaveBeenCalledWith("0"));
+      expect(recounts).toHaveLength(0);
+
+      land();
+      await waitFor(() => expect(recounts).toHaveLength(1));
+    } finally {
+      window.removeEventListener("dockier:notifications-read", onRecount);
+    }
+  });
+
+  it("refreshes the row it just read when there is nowhere to navigate", async () => {
+    // Teardown and heartbeat notifications carry no metadata, so they have no
+    // detail page: the panel stays open and the row kept its unread dot — and
+    // stayed clickable, firing a second write — until the next open.
+    list.mockResolvedValue(page("Infrastructure torn down"));
+    markRead.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+
+    render(<MemoryRouter><NotificationDropdown /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "Notifications" }));
+    await user.click(await screen.findByText("Infrastructure torn down"));
+
+    // The open fetched once; marking read fetches again, and the panel is still open.
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Infrastructure torn down")).toBeInTheDocument();
   });
 });

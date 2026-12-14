@@ -8,26 +8,50 @@ import NotificationDrawer from "./NotificationDrawer";
 import NotificationListSkeleton from "./NotificationListSkeleton";
 import { useUnreadNotificationCount, notifyNotificationsRead } from "../hooks/useUnreadNotificationCount";
 import { useAsyncData } from "../hooks/useAsyncData";
+import { useToast } from "../context/useToast";
+import { getErrorMessage } from "../utils/errors";
 import { clickableProps } from "../utils/a11y";
 import Button from "./ui/Button";
 
 type NotificationDropdownItemProps = {
   notification: Notification;
   onNavigate: () => void;
+  onRead: () => Promise<unknown>;
 };
 
 function NotificationDropdownItem({
   notification,
   onNavigate,
+  onRead,
 }: NotificationDropdownItemProps) {
   const navigate = useNavigate();
+  const toast = useToast();
   const to = getNotificationDetailPath(notification);
 
-  const handleClick = () => {
-    if (!notification.read) {
-      void notificationsApi.markRead(notification.id);
+  /**
+   * Ordered, where this used to be fire-and-forget. `notifyNotificationsRead`
+   * makes the badge refetch its count immediately, so firing it alongside an
+   * unawaited PUT raced the write: a count computed first still counts this
+   * notification as unread, and nothing corrects the badge until the 60 s poll.
+   * Deliberately NOT awaited before navigating, though — that would put a round
+   * trip in front of the user's click.
+   */
+  const markReadThenRefresh = async () => {
+    try {
+      await notificationsApi.markRead(notification.id);
       notifyNotificationsRead();
+      // Only when the panel stays open. A notification with no detail path is the
+      // common case, not a corner one (teardown and heartbeat are emitted without
+      // metadata, so they never have one), and its row would otherwise keep the
+      // unread dot — and stay clickable, firing a second PUT — until the next open.
+      if (!to) await onRead();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to mark the notification as read"));
     }
+  };
+
+  const handleClick = () => {
+    if (!notification.read) void markReadThenRefresh();
     if (to) {
       navigate(to);
       onNavigate();
@@ -75,7 +99,7 @@ export default function NotificationDropdown() {
   // while the user stayed on one page incremented the badge and was missing from
   // this list until a navigation or a reload. The old trigger also paid for a
   // list on every navigation that nobody was looking at.
-  const { data, error } = useAsyncData(
+  const { data, error, reload } = useAsyncData(
     () => notificationsApi.list({ limit: 5 }),
     [],
     { enabled: open },
@@ -143,6 +167,7 @@ export default function NotificationDropdown() {
                     key={n.id}
                     notification={n}
                     onNavigate={() => setOpen(false)}
+                    onRead={reload}
                   />
                 ))
               )}
