@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { notificationsApi } from "../services/api";
 import type { Notification } from "../types";
 import { BellIcon } from "lucide-react";
 import { getNotificationDetailPath } from "../utils/notificationContent";
 import NotificationDrawer from "./NotificationDrawer";
+import NotificationListSkeleton from "./NotificationListSkeleton";
 import { useUnreadNotificationCount, notifyNotificationsRead } from "../hooks/useUnreadNotificationCount";
+import { useAsyncData } from "../hooks/useAsyncData";
 import { clickableProps } from "../utils/a11y";
 import Button from "./ui/Button";
 
@@ -63,15 +65,22 @@ function NotificationDropdownItem({
 }
 
 export default function NotificationDropdown() {
-  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
   const ref = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    notificationsApi.list({ limit: 5 }).then((res) => setNotifications(res.notifications)).catch(() => {});
-  }, [location.pathname]);
+  // Fetched when the panel opens, the same way the drawer does it. It used to be
+  // fetched on mount and then only on a route change, while the badge beside it
+  // polls every 60 s from a different request — so a notification that arrived
+  // while the user stayed on one page incremented the badge and was missing from
+  // this list until a navigation or a reload. The old trigger also paid for a
+  // list on every navigation that nobody was looking at.
+  const { data, error } = useAsyncData(
+    () => notificationsApi.list({ limit: 5 }),
+    [],
+    { enabled: open },
+  );
+  const visibleNotifications: Notification[] = data?.notifications ?? [];
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -82,7 +91,6 @@ export default function NotificationDropdown() {
   }, []);
 
   const unreadCount = useUnreadNotificationCount();
-  const visibleNotifications = notifications;
 
   const handleViewAll = () => {
     setOpen(false);
@@ -119,7 +127,15 @@ export default function NotificationDropdown() {
               </Button>
             </div>
             <div className="max-h-120 overflow-x-hidden overflow-y-auto">
-              {visibleNotifications.length === 0 ? (
+              {error ? (
+                // Previously the fetch error was swallowed and the empty list read
+                // as "No new notifications", which is a different statement.
+                <span className="block py-5 text-center text-xs text-danger-500">{error}</span>
+              ) : !data ? (
+                // Only before the first answer: a reopen keeps the rows it already
+                // has while it refetches, so this never replaces a populated list.
+                <NotificationListSkeleton rows={5} />
+              ) : visibleNotifications.length === 0 ? (
                 <span className="block py-5 text-center text-xs text-text-muted">No new notifications</span>
               ) : (
                 visibleNotifications.map((n) => (
