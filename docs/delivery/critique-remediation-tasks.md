@@ -382,7 +382,7 @@ The landing view answers "what needs me" before the user picks a tab.
 - [ ] A status line beneath the title states last deploy result, open critical findings, and infra state.
 - [ ] Each element links to the tab that resolves it.
 - [ ] Degrades honestly when data is missing — never asserts "no findings" on a failed fetch (see D2).
-- [ ] Replaces the current "Created <date>" as the primary secondary line, or sits above it.
+- [ ] Replaces the current "Created `<date>`" as the primary secondary line, or sits above it.
 
 ### Agent
 cursor
