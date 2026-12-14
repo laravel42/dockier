@@ -8,24 +8,27 @@ source "$SCRIPT_DIR/lib/common.sh"
 load_publish_env
 
 require_cmd pnpm
+# Taken from PATH, not from node_modules: as a dependency its postinstall downloaded an
+# unverified tarball on every install, for a binary used only when publishing.
+command -v railway >/dev/null 2>&1 || die "Missing required command: railway. Install it with: brew install railway — or: curl -fsSL https://railway.com/install.sh | sh"
 
 RAILWAY_SERVICE="${RAILWAY_SERVICE:-dockier-api}"
 RAILWAY_ENVIRONMENT="${RAILWAY_ENVIRONMENT:-production}"
 SYNC_RAILWAY_ENV="${SYNC_RAILWAY_ENV:-false}"
 
 railway_cmd() {
-  pnpm exec railway "$@"
+  railway "$@"
 }
 
 if [[ -n "${RAILWAY_TOKEN:-}" ]]; then
   export RAILWAY_TOKEN
 elif ! railway_cmd whoami >/dev/null 2>&1; then
-  die "Not logged in to Railway. Run: pnpm exec railway login — or set RAILWAY_TOKEN for CI."
+  die "Not logged in to Railway. Run: railway login — or set RAILWAY_TOKEN for CI."
 fi
 
 if [[ -z "${RAILWAY_PROJECT_ID:-}" ]]; then
   if ! railway_cmd status >/dev/null 2>&1; then
-    die "Project not linked. Run once from repo root: pnpm exec railway link"
+    die "Project not linked. Run once from repo root: railway link"
   fi
 fi
 

@@ -11,10 +11,10 @@ log "Step 1/2 — Backend → Railway"
 bash "$SCRIPT_DIR/publish-railway.sh"
 
 if [[ -z "${DOCKIER_API_URL:-}" ]]; then
-  if pnpm exec railway whoami >/dev/null 2>&1 || [[ -n "${RAILWAY_TOKEN:-}" ]]; then
+  if railway whoami >/dev/null 2>&1 || [[ -n "${RAILWAY_TOKEN:-}" ]]; then
     RAILWAY_SERVICE="${RAILWAY_SERVICE:-dockier-api}"
     RAILWAY_ENVIRONMENT="${RAILWAY_ENVIRONMENT:-production}"
-    CANDIDATE="$(pnpm exec railway domain --service "$RAILWAY_SERVICE" --environment "$RAILWAY_ENVIRONMENT" 2>/dev/null | tail -n 1 || true)"
+    CANDIDATE="$(railway domain --service "$RAILWAY_SERVICE" --environment "$RAILWAY_ENVIRONMENT" 2>/dev/null | tail -n 1 || true)"
     if [[ -n "$CANDIDATE" ]]; then
       if [[ "$CANDIDATE" != http* ]]; then
         DOCKIER_API_URL="https://${CANDIDATE}"

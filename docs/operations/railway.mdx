@@ -13,18 +13,25 @@ Dockier's production backend runs on **Railway** as a Docker service built from 
 
 ## One-time setup
 
-1. Create a [Railway](https://railway.com) project and link the repo:
+1. Install the Railway CLI on the machine that publishes. It is deliberately not a repository dependency — its npm package downloads a release tarball with no checksum on every `pnpm install`, for a binary only these scripts use.
 
 ```bash
-pnpm exec railway login
-pnpm exec railway link
+brew install railway
+# or: curl -fsSL https://railway.com/install.sh | sh
 ```
 
-2. Create a service named `dockier-api` (or set `RAILWAY_SERVICE` in `.env`).
+2. Create a [Railway](https://railway.com) project and link the repo:
 
-3. Generate a public domain in the Railway dashboard (**Settings → Networking → Generate domain**).
+```bash
+railway login
+railway link
+```
 
-4. Configure runtime env on Railway (pick one):
+3. Create a service named `dockier-api` (or set `RAILWAY_SERVICE` in `.env`).
+
+4. Generate a public domain in the Railway dashboard (**Settings → Networking → Generate domain**).
+
+5. Configure runtime env on Railway (pick one):
 
 **Option A — Cloudflare secrets bridge (recommended)**
 
@@ -46,7 +53,7 @@ Push app secrets with `pnpm secrets:push` to Cloudflare.
 SYNC_RAILWAY_ENV=true pnpm publish:railway
 ```
 
-5. Set `DOCKIER_API_URL` in root `.env` to the Railway public URL.
+6. Set `DOCKIER_API_URL` in root `.env` to the Railway public URL.
 
 ## Deploy commands
 

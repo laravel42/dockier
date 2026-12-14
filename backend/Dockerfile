@@ -63,11 +63,12 @@ COPY backend/package.json ./backend/
 
 # Install scripts are skipped, then re-run for the backend's own dependency
 # graph only. The install also pulls in the root workspace's devDependencies —
-# the Railway, Supabase and Wrangler CLIs, tools for a developer's machine — and
-# their postinstalls download binaries from GitHub releases. @railway/cli
-# publishes no aarch64-unknown-linux-gnu build, so on Apple Silicon (and any
-# arm64 builder) the image could not be built at all; on amd64 it was a network
-# fetch the backend never uses.
+# the Wrangler CLI and friends, tools for a developer's machine — whose
+# postinstalls download binaries from GitHub releases the backend never uses.
+# This used to include @railway/cli, which publishes no
+# aarch64-unknown-linux-gnu build and so broke the image build outright on any
+# arm64 builder; it is no longer a dependency at all, but the reasoning holds
+# for the next CLI someone adds.
 RUN pnpm install --filter @dockier/backend-fastify --frozen-lockfile --ignore-scripts \
   && pnpm rebuild --filter @dockier/backend-fastify
 

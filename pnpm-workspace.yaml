@@ -2,13 +2,16 @@ packages:
   - "frontend"
   - "backend"
   - "packages/*"
+# @railway/cli is deliberately NOT here, and not a dependency either: its postinstall
+# downloads a release tarball from GitHub and extracts it with no checksum, on every
+# install in dev and CI, for a binary only the publish scripts use. They take it from
+# PATH now (`brew install railway` / `curl -fsSL https://railway.com/install.sh | sh`).
+# Dropping it also retired the one minimumReleaseAgeExclude entry, which still named
+# version 5.8.0 while the dependency had moved to ^5.15.0.
 allowBuilds:
-  '@railway/cli': true
   esbuild: true
   sharp: true
   workerd: true
-minimumReleaseAgeExclude:
-  - '@railway/cli@5.8.0'
 
 # BlockNote/Tiptap pull prosemirror-model and prosemirror-view through two
 # resolution paths (@blocknote/core directly, and @tiptap/pm transitively).
