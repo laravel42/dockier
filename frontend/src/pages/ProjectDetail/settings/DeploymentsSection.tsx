@@ -57,12 +57,24 @@ export default function DeploymentsSection({ project, canManage, onProjectUpdate
     },
     { errorFallback: "Failed to rotate the deploy hook" },
   );
-  const [deployScript, setDeployScript] = useState(
-    project.settings?.deployScript as string ?? getDefaultDeployScript(project.platform ?? "other"),
-  );
+  /**
+   * What the project actually has stored, which is what Save compares against.
+   * The platform template below is only a suggestion to start from: seeding
+   * BOTH the editor and the comparison with it made `hasScriptChanges` false, so
+   * the user read a full Laravel script — `php artisan migrate --force` included
+   * — with Save disabled, while `settings.deployScript` was empty and the deploy
+   * log said "no migration command is configured — migrations did NOT run".
+   *
+   * `null` means never configured and is NOT the same as a stored empty string,
+   * which is a deliberate "run nothing": conflating them (a truthiness check)
+   * puts the template back in front of someone who cleared it on purpose.
+   */
+  const rawStoredScript = project.settings?.deployScript;
+  const storedScript = typeof rawStoredScript === "string" ? rawStoredScript : null;
+  const suggestedScript = getDefaultDeployScript(project.platform ?? "other");
 
-  const originalScript = project.settings?.deployScript as string ?? getDefaultDeployScript(project.platform ?? "other");
-  const hasScriptChanges = deployScript !== originalScript;
+  const [deployScript, setDeployScript] = useState(storedScript ?? suggestedScript);
+  const hasScriptChanges = deployScript !== (storedScript ?? "");
 
   const { saving, saved, save: handleSaveScript } = useSaveAction(
     async () => {
@@ -177,6 +189,12 @@ export default function DeploymentsSection({ project, canManage, onProjectUpdate
           <p className="text-xs text-text-muted mt-0.5">
             Commands that run inside the container after deployment. These execute after the container starts and is healthy.
           </p>
+          {storedScript === null && (
+            <p className="text-xs text-warning-500 mt-1.5">
+              Nothing is stored for this project, so no commands run after a deploy — database migrations
+              included. What you see below is a suggested starting point for {project.platform ?? "this stack"}; save it to make it run.
+            </p>
+          )}
         </div>
 
         <CodeEditor
@@ -193,7 +211,8 @@ export default function DeploymentsSection({ project, canManage, onProjectUpdate
           </p>
           {canManage && hasScriptChanges && (
             <div className="flex items-center gap-3">
-              <Button variant="ghost" size="sm" onClick={() => setDeployScript(originalScript)}>
+              {/* Back to what is stored, which for a project with nothing stored is empty. */}
+              <Button variant="ghost" size="sm" onClick={() => setDeployScript(storedScript ?? "")}>
                 Reset
               </Button>
               <Button variant="primary" size="sm" onClick={() => void handleSaveScript()} loading={saving}>
