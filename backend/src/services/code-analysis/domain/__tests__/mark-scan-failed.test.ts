@@ -77,14 +77,14 @@ describe("markScanFailed", () => {
 // used to flip back to completed when the run ended.
 describe("markScanCompleted", () => {
   it("completes a scan that is still running and keeps its findings", async () => {
-    await expect(markScanCompleted("scan-1", { totalFindings: 3 }, "abc123")).resolves.toBe(true);
+    await expect(markScanCompleted("scan-1", { totalFindings: 3 }, "abc123", { semgrep: { status: "ok", error: null } })).resolves.toBe(true);
     expect(filters).toContain('scans.update.in:["status",["running","pending"]]');
     expect(calls).not.toContain("findings.delete");
   });
 
   it("leaves a scan already marked failed as failed and drops this run's findings", async () => {
     stillRunning = false;
-    await expect(markScanCompleted("scan-1", { totalFindings: 3 }, "abc123")).resolves.toBe(false);
+    await expect(markScanCompleted("scan-1", { totalFindings: 3 }, "abc123", { semgrep: { status: "ok", error: null } })).resolves.toBe(false);
     expect(calls).toContain("findings.delete");
   });
 });

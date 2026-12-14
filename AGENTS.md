@@ -407,6 +407,20 @@ is a short user-facing phrase ("could not be reached"); the technical cause —
 server URL, scanner output — goes to the backend log only, because the summary
 is served to every member of the tenant. Semgrep failing still fails the scan.
 
+`scans.engine_status` is the operator-side half of the same idea, written by
+`markScanCompleted` from `buildEngineStatus` (`domain/mappers.ts`): one entry per
+engine the run knew about, `ok` / `disabled` / `failed`, keyed by the names the
+findings list filters on (`semgrep`, `custom`, `sonarqube`, plus
+`sensitive-data`, which has no filter). It exists because the engine toggles
+arrive per run in the request body and are persisted nowhere else, so a finished
+scan could not say whether an engine found nothing or was never asked. Failure
+reasons are **derived** from `summary.skippedEngines` rather than recorded twice —
+do not add a second write path for them. No route returns the column yet; it is
+read with SQL (`select engine_status from scans where id = …`). A scan that
+*failed* leaves it `{}`: `markScanFailed` is also called from cancel and
+reconcile, which know nothing about engines, and such a row already carries its
+error in `summary.error`.
+
 **Rule overrides** turn a Semgrep or SonarQube rule off for one organization
 (tables `opengrep_rules` / `sonarqube_rules`, keyed by `organization_id`; UI in
 Settings → Security Tools). They only take effect if the stored id is the one a

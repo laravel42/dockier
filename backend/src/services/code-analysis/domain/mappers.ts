@@ -31,6 +31,34 @@ export interface ScanSummary {
   cancelled?: boolean;
 }
 
+/** One engine's outcome on `scans.engine_status`. `disabled` means the run never asked it to look. */
+export type EngineOutcome = { status: "ok" | "disabled" | "failed"; error: string | null };
+
+/** Keyed by the engine names the findings list filters on, plus `sensitive-data`, which has no filter. */
+export type EngineStatus = Record<string, EngineOutcome>;
+
+/**
+ * Derive the per-engine outcome of a finished scan.
+ *
+ * "Ran and found nothing" and "was switched off" both end as zero findings, and
+ * nothing else on the row tells them apart: the engine toggles arrive per run in
+ * the request body and were never persisted. Failure reasons are read from the
+ * same `skippedEngines` the UI shows, so a reason is written in one place only.
+ */
+export function buildEngineStatus(
+  enabled: Record<string, boolean>,
+  skippedEngines: ScanSummary["skippedEngines"] = [],
+): EngineStatus {
+  const outcome: EngineStatus = {};
+  for (const [engine, isEnabled] of Object.entries(enabled)) {
+    const skipped = skippedEngines?.find((e) => e.engine === engine);
+    if (!isEnabled) outcome[engine] = { status: "disabled", error: null };
+    else if (skipped) outcome[engine] = { status: "failed", error: skipped.reason };
+    else outcome[engine] = { status: "ok", error: null };
+  }
+  return outcome;
+}
+
 function normalizeSummaryRaw(raw: unknown): unknown {
   if (typeof raw === "string") {
     try {

@@ -13,7 +13,7 @@ import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { withRetry } from "../../../shared/utils/retry.js";
 import { nowIso } from "../../../shared/utils/time.js";
 import { filterSecurityFindings } from "./findings.js";
-import { defaultSummary, parseSummary } from "./mappers.js";
+import { defaultSummary, parseSummary, type EngineStatus } from "./mappers.js";
 import { toRepoRelativePath, type ScanFindingInput } from "./scan-analysis.js";
 import { broadcastScanStatus } from "./scan-progress.js";
 
@@ -220,12 +220,14 @@ export async function markScanCompleted(
   scanId: string,
   summary: Record<string, unknown>,
   commitSha: string,
+  engineStatus: EngineStatus,
 ): Promise<boolean> {
   const { data: completed, error } = await dbClient
     .from("scans")
     .update({
       status: "completed",
       summary: { ...summary, progress: undefined } as unknown as Json,
+      engine_status: engineStatus,
       commit_sha: commitSha,
       updated_at: nowIso(),
     })

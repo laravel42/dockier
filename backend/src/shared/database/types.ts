@@ -271,6 +271,7 @@ export type Database = {
           branch: string;
           status: string;
           summary: Json;
+          engine_status: Json;
           commit_sha: string;
           commit_message: string;
           commit_author: string;

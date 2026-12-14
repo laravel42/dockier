@@ -20,7 +20,7 @@ import { withElapsed, startScanHeartbeat } from "./scan-heartbeat.js";
 import { walkRepoFiles } from "./scan-files.js";
 import { runSemgrep, runCustomRules, runSensitiveDataScanner } from "./scan-strategies.js";
 import { buildSummary, persistFindings, markScanFailed, markScanCompleted } from "./scan-persistence.js";
-import type { ScanSummary } from "./mappers.js";
+import { buildEngineStatus, type ScanSummary } from "./mappers.js";
 
 export interface RunScanOptions {
   enableSemgrep?: boolean;
@@ -286,7 +286,18 @@ export async function executeScan(
       ...buildSummary(uniqueFindings, filesInRepo, filesScanned),
       ...(skippedEngines.length > 0 ? { skippedEngines } : {}),
     };
-    if (!(await markScanCompleted(scanId, summary, cloneResult.commitHash))) return;
+    // Engine keys match the findings-list filters, so a failure recorded here and
+    // the one the UI shows are the same engine.
+    const engineStatus = buildEngineStatus(
+      {
+        semgrep: enableSemgrep,
+        custom: enableCustomRules,
+        "sensitive-data": enableSensitiveData,
+        sonarqube: enableSonarqube,
+      },
+      skippedEngines,
+    );
+    if (!(await markScanCompleted(scanId, summary, cloneResult.commitHash, engineStatus))) return;
 
     broadcastScanStatus(scanId, "completed", summary);
 
