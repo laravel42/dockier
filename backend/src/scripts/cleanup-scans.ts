@@ -4,7 +4,10 @@ import { getPostgresConnectionConfig } from "../shared/database/postgres.js";
 import { SECURITY_SCAN_QUEUE } from "../shared/database/queue.js";
 import { getErrMsg } from "../shared/utils/error-message.js";
 
-const dryRun = process.argv.includes("--dry-run");
+// Deleting is opt-in, because this truncates scan history that cost minutes of CPU
+// to produce, against whatever DATABASE_URL the shell happens to carry — production
+// included. `--dry-run` keeps working: it is simply the default now.
+const confirmed = process.argv.includes("--yes");
 
 async function countRows(client: pg.Client, sql: string, params: unknown[] = []): Promise<number> {
   const { rows } = await client.query<{ count: string }>(sql, params);
@@ -39,13 +42,17 @@ async function main(): Promise<void> {
       hasPgboss = false;
     }
 
-    console.log("Scan data:");
+    // Host and database only, never the credentials: this is the line the operator
+    // checks before passing --yes, and the only thing that distinguishes local from production.
+    const target = URL.canParse(connectionString) ? new URL(connectionString) : null;
+
+    console.log(`Scan data in ${target ? `${target.host}${target.pathname}` : "(unparseable connection string)"}:`);
     console.log(`  findings: ${findings}`);
     console.log(`  scans: ${scans}`);
     console.log(`  pgboss ${SECURITY_SCAN_QUEUE} jobs: ${hasPgboss ? queueJobs : "(pgboss schema not found)"}`);
 
-    if (dryRun) {
-      console.log("Dry run — no changes made.");
+    if (!confirmed) {
+      console.log("Dry run — no changes made. Re-run with --yes to delete the rows above.");
       return;
     }
 
