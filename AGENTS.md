@@ -421,6 +421,15 @@ read with SQL (`select engine_status from scans where id = …`). A scan that
 reconcile, which know nothing about engines, and such a row already carries its
 error in `summary.error`.
 
+`summary.filesScanned` follows the same rule. Only the per-file engines can
+increment it, so the SonarQube branch credits `filesInRepo` itself — it analyses
+the project as a unit and the server never reports a file count. That assignment
+is **conditional on the engine having analysed something** (nothing in
+`skippedEngines` for it); crediting the total unconditionally would report full
+coverage for a scan whose only engine could not be reached. Before this, a
+Sonar-only scan stored `filesScanned: 0` beside a non-zero `totalFindings`, which
+`SummaryCards` renders verbatim as "Files 0/1247".
+
 **Rule overrides** turn a Semgrep or SonarQube rule off for one organization
 (tables `opengrep_rules` / `sonarqube_rules`, keyed by `organization_id`; UI in
 Settings → Security Tools). They only take effect if the stored id is the one a

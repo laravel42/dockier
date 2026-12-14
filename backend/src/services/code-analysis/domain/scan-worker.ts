@@ -251,6 +251,14 @@ export async function executeScan(
         });
         const enabledSonarFindings = filterDisabledSonarFindings(sonarFindings, disabledSonarRuleIds);
         findings.push(...enabledSonarFindings);
+        // SonarQube analyses the project as a unit and never reports a file count, so it
+        // credits the repo total here — only the per-file engines can increment it, and a
+        // Sonar-only scan therefore stored filesScanned: 0 next to a non-zero finding
+        // count, which the summary card rendered as "Files 0/1247". A run that analysed
+        // nothing is excluded: those report through `onUnavailable` into skippedEngines.
+        if (!skippedEngines.some((e) => e.engine === "sonarqube")) {
+          filesScanned = Math.max(filesScanned, filesInRepo);
+        }
         await logger.success(`SonarQube found ${enabledSonarFindings.length} issue(s)`);
       } catch (err) {
         const message = getErrMsg(err);
