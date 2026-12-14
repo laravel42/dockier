@@ -280,6 +280,12 @@ export interface SecurityRuleWithSecrets {
   name: string;
   path: string | null;
   credentials: Array<{ username: string; password: string }>;
+  /**
+   * Credentials this rule HAS but whose password could not be recovered. An
+   * applier cannot tell them apart from a rule with no credentials otherwise,
+   * and the difference decides whether deleting the live middleware is safe.
+   */
+  unreadableCredentials: number;
 }
 
 /**
@@ -289,9 +295,12 @@ export interface SecurityRuleWithSecrets {
  * the config-apply path.
  *
  * Credentials created before the `password_encrypted` column existed (or whose
- * ciphertext can't be decrypted) are skipped with a warning: there's no way to
- * recover their plaintext, so the user must recreate them to protect the app
- * on Dokploy. bcrypt `password_hash` remains for the legacy nginx path.
+ * ciphertext can't be decrypted) cannot have their plaintext recovered, so the
+ * user must recreate them to protect the app on Dokploy. They are warned about
+ * AND counted in `unreadableCredentials`: dropping them silently left the rule
+ * looking like one with no credentials at all, which is what let the Dokploy
+ * reconcile delete a live Basic Auth middleware and report success.
+ * bcrypt `password_hash` remains for the legacy nginx path.
  */
 export async function listSecurityRulesWithSecrets(params: {
   tenantId: string;
@@ -319,8 +328,11 @@ export async function listSecurityRulesWithSecrets(params: {
   const credRows = unwrapList(creds, credsError, NetworkError, { internalMsg: "Failed to list credentials" });
 
   const byRule = new Map<string, Array<{ username: string; password: string }>>();
+  const unreadableByRule = new Map<string, number>();
+  const countUnreadable = (ruleId: string) => unreadableByRule.set(ruleId, (unreadableByRule.get(ruleId) ?? 0) + 1);
   for (const c of credRows as SecurityRuleCredentialRow[]) {
     if (!c.password_encrypted) {
+      countUnreadable(c.security_rule_id);
       logger.warn(
         { ruleId: c.security_rule_id, credentialId: c.id },
         "[network] Security credential has no encrypted password — recreate it to protect the app on Dokploy.",
@@ -331,6 +343,7 @@ export async function listSecurityRulesWithSecrets(params: {
     try {
       password = decryptJson(c.password_encrypted) as string;
     } catch {
+      countUnreadable(c.security_rule_id);
       logger.warn(
         { ruleId: c.security_rule_id, credentialId: c.id },
         "[network] Failed to decrypt security credential — recreate it to protect the app on Dokploy.",
@@ -347,5 +360,6 @@ export async function listSecurityRulesWithSecrets(params: {
     name: r.name,
     path: r.path,
     credentials: byRule.get(r.id) ?? [],
+    unreadableCredentials: unreadableByRule.get(r.id) ?? 0,
   }));
 }

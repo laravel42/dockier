@@ -175,9 +175,58 @@ describe("applyNetworkRulesDokploy", () => {
 
     const res = await applyNetworkRulesDokploy({ tenantId: "t1", projectId: "p1" });
     // A credential that did NOT apply must not be reported as success: these are
-    // access controls, and a clean-looking result hid unapplied Basic Auth.
+    // access controls, and a clean-looking result hid unapplied Basic Auth. The
+    // message names the real cause — Dokploy rejected the create — where it used
+    // to say the password could not be recovered, which is a different failure.
     expect(res.success).toBe(false);
-    expect(res.message).toMatch(/skipped/i);
+    expect(res.message).toMatch(/could not be created on Dokploy/i);
+  });
+
+  it("leaves live Basic Auth in place when a credential's password cannot be recovered", async () => {
+    // The reconcile deletes before it recreates, and `security.create` needs the
+    // plaintext — so an unrecoverable credential used to mean: middleware deleted,
+    // nothing recreated, `success: true`, site publicly reachable. The rule arrives
+    // looking like one with no credentials at all, which is why `unreadableCredentials`
+    // has to travel with it.
+    mockGetApplication.mockResolvedValue({ dokployApplicationId: "app-1" });
+    mockClient.listAppMiddlewares.mockResolvedValue({
+      security: [{ securityId: "live-s", username: "alice", applicationId: "app-1" }],
+      redirects: [],
+    });
+    mockListSecurityRulesWithSecrets.mockResolvedValue([
+      { id: "sr1", name: "admin", path: null, credentials: [], unreadableCredentials: 1 },
+    ]);
+    mockListRedirectRules.mockResolvedValue([
+      { id: "rr1", fromPath: "/old", toPath: "/new", type: "permanent" },
+    ]);
+
+    const res = await applyNetworkRulesDokploy({ tenantId: "t1", projectId: "p1" });
+
+    // The live middleware survives, and nothing half-applied replaces it.
+    expect(mockClient.deleteSecurity).not.toHaveBeenCalled();
+    expect(mockClient.createSecurity).not.toHaveBeenCalled();
+    // Redirects are a separate concern and still reconcile.
+    expect(mockClient.createRedirect).toHaveBeenCalledTimes(1);
+    expect(res.success).toBe(false);
+    expect(res.message).toMatch(/Basic Auth was left exactly as it is/);
+    expect(res.message).toMatch(/admin/);
+  });
+
+  it("reconciles security normally when every credential decrypts", async () => {
+    mockGetApplication.mockResolvedValue({ dokployApplicationId: "app-1" });
+    mockClient.listAppMiddlewares.mockResolvedValue({
+      security: [{ securityId: "live-s", username: "alice", applicationId: "app-1" }],
+      redirects: [],
+    });
+    mockListSecurityRulesWithSecrets.mockResolvedValue([
+      { id: "sr1", name: "admin", path: null, credentials: [{ username: "alice", password: "pw" }], unreadableCredentials: 0 },
+    ]);
+
+    const res = await applyNetworkRulesDokploy({ tenantId: "t1", projectId: "p1" });
+
+    expect(mockClient.deleteSecurity).toHaveBeenCalledWith("live-s");
+    expect(mockClient.createSecurity).toHaveBeenCalledTimes(1);
+    expect(res.success).toBe(true);
   });
 
   it("refuses to reconcile — without deleting anything — when the application is gone", async () => {

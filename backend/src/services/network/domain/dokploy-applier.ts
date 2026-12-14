@@ -171,12 +171,35 @@ export async function applyNetworkRulesDokploy(params: {
       };
     }
 
+    // 0b. The same "never strip what we cannot restore" rule, for credentials.
+    //
+    // A credential whose password cannot be recovered (no ciphertext, or a
+    // changed ENV_ENCRYPTION_KEY) cannot be recreated through
+    // `security.create`, which needs the plaintext. Since the reconcile deletes
+    // before it recreates, going ahead would drop the live Basic Auth and leave
+    // the site publicly reachable — while `skippedCreds` stayed 0, because that
+    // counter only sees failed creates, and the rule arrives looking like one
+    // with no credentials at all. So the security phase is all or nothing: skip
+    // it entirely, leave whatever Dokploy is already enforcing in place, and
+    // name the rules that need their credential recreated. Redirects are
+    // unaffected and still reconcile normally.
+    const unrecoverable = securityRules.filter((rule) => rule.unreadableCredentials > 0);
+    const applySecurity = unrecoverable.length === 0;
+    if (!applySecurity) {
+      logger.warn(
+        { projectId, applicationId, rules: unrecoverable.map((rule) => rule.id) },
+        "[network:dokploy] unrecoverable credential — leaving Basic Auth untouched",
+      );
+    }
+
     // 1. Read existing middlewares and clear them (full reconcile).
     const existing = await client.listAppMiddlewares(applicationId);
-    for (const s of existing.security) {
-      if (s.securityId) await client.deleteSecurity(s.securityId).catch((e) => {
-        logger.warn({ err: getErrMsg(e), securityId: s.securityId }, "[network:dokploy] failed to delete security entry");
-      });
+    if (applySecurity) {
+      for (const s of existing.security) {
+        if (s.securityId) await client.deleteSecurity(s.securityId).catch((e) => {
+          logger.warn({ err: getErrMsg(e), securityId: s.securityId }, "[network:dokploy] failed to delete security entry");
+        });
+      }
     }
     for (const r of existing.redirects) {
       if (r.redirectId) await client.deleteRedirect(r.redirectId).catch((e) => {
@@ -187,7 +210,7 @@ export async function applyNetworkRulesDokploy(params: {
     // 2. Recreate security (Basic Auth) from our DB — one entry per credential.
     let securityCount = 0;
     let skippedCreds = 0;
-    for (const rule of securityRules) {
+    for (const rule of applySecurity ? securityRules : []) {
       if (rule.credentials.length === 0) continue;
       for (const cred of rule.credentials) {
         try {
@@ -219,10 +242,17 @@ export async function applyNetworkRulesDokploy(params: {
       "[network:dokploy] applied network rules",
     );
 
-    const parts = [`${securityCount} security credential(s)`, `${redirectCount} redirect(s)`];
+    const parts = applySecurity
+      ? [`${securityCount} security credential(s)`, `${redirectCount} redirect(s)`]
+      : [`${redirectCount} redirect(s)`];
     let message = `Applied ${parts.join(" and ")} to the deployed application.`;
+    if (!applySecurity) {
+      message +=
+        ` Basic Auth was left exactly as it is: a credential of ${unrecoverable.map((rule) => rule.name).join(", ")}` +
+        ` has a password that cannot be recovered. Recreate it, then apply again.`;
+    }
     if (skippedCreds > 0) {
-      message += ` ${skippedCreds} credential(s) were skipped because their password could not be recovered — recreate them.`;
+      message += ` ${skippedCreds} credential(s) could not be created on Dokploy.`;
     }
     if (failedRedirects > 0) {
       message += ` ${failedRedirects} redirect(s) could not be applied.`;
@@ -231,7 +261,7 @@ export async function applyNetworkRulesDokploy(params: {
     // Report failure when anything did not apply. These are access-control and
     // routing rules, so a partially-applied reconcile must never look like a
     // clean success — the previous behavior hid unapplied Basic Auth entirely.
-    const fullyApplied = skippedCreds === 0 && failedRedirects === 0;
+    const fullyApplied = applySecurity && skippedCreds === 0 && failedRedirects === 0;
     return { success: fullyApplied, message };
   } catch (err) {
     const msg = getErrMsg(err);
