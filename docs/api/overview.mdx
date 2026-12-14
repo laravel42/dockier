@@ -23,7 +23,9 @@ All Fastify endpoints are strongly typed using Zod schemas and published via Ope
 
 ## OpenAPI integration
 
-The OpenAPI document is generated at runtime from route schemas:
+The OpenAPI document is generated at runtime from route schemas and served in development only:
 
 - `GET /docs/json`
 - `GET /docs` (Swagger UI)
+
+Neither route is registered when `NODE_ENV=production`, so the full route map of a multi-tenant API is not public. The document itself is still generated in-process (`app.swagger()`).

@@ -50,7 +50,7 @@ infra/                      DB setup scripts, Pulumi/AWS helpers
 
 **Database:** Neon Postgres, reached through a self-hosted PostgREST. Sign-in is this product's own email code, not a hosted auth service. Background jobs use **pg-boss** on the same database when `DATABASE_URL` is configured.
 
-**API:** OpenAPI-first routes (Zod schemas). Swagger UI at `/docs` when the backend is running.
+**API:** OpenAPI-first routes (Zod schemas). Swagger UI at `/docs` when the backend is running outside production.
 
 **Deeper reference:** [`docs/architecture/technical-documentation.md`](docs/architecture/technical-documentation.md) is the full technical guide — architecture, data model, tenancy, how deployment works through Dokploy, the three pipelines, and the open risks. [`docs/architecture/technical-summary.md`](docs/architecture/technical-summary.md) is the same ground in about 12 pages. Both describe what the code does today; where `PRODUCT.md` or `DESCRIPTION.md` disagree, they are the ones that are out of date.
 

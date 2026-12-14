@@ -78,12 +78,18 @@ export async function registerPlatformPlugins(app: FastifyInstance, serviceName:
     transformObject: jsonSchemaTransformObject,
   });
 
-  await app.register(swaggerUi, {
-    routePrefix: "/docs",
-    staticCSP: true,
-    uiConfig: {
-      docExpansion: "list",
-      deepLinking: true,
-    },
-  });
+  // Development only. The complete OpenAPI document of a multi-tenant API maps
+  // every route, parameter and error shape in the product, so production serves
+  // neither /docs nor /docs/json. The spec is still generated above, so
+  // `app.swagger()` keeps working for anything that wants to emit a file.
+  if (env.NODE_ENV !== "production") {
+    await app.register(swaggerUi, {
+      routePrefix: "/docs",
+      staticCSP: true,
+      uiConfig: {
+        docExpansion: "list",
+        deepLinking: true,
+      },
+    });
+  }
 }
