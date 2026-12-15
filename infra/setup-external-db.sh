@@ -206,9 +206,25 @@ log "Applied ${#PENDING[@]} migration(s) to $TARGET"
 # `NOTIFY pgrst, 'reload schema'` is the documented way and does NOT work here:
 # PostgREST connects through Neon's pooler, which is PgBouncer in transaction
 # mode, and LISTEN/NOTIFY does not cross it. So the only reliable trigger is
-# restarting the service, which this script cannot do for a remote deployment.
+# restarting the service.
+#
+# Locally that is this script's job, not the reader's. Printing the command and
+# trusting it gets run is how `0004_dokploy_servers_instance_type` reached a
+# deploy as "Could not find the 'instance_type' column ... in the schema cache"
+# on a database that had the column: `docker compose up -d --build` rebuilds the
+# backend and leaves an already-running postgrest container untouched, so the
+# cache outlives the migration with nothing on screen to say so.
 printf '\n'
-log "PostgREST must reload its schema cache before the backend can see this change:"
-log "  local:   docker compose restart postgrest"
-log "  Railway: restart the postgrest service"
+if command -v docker >/dev/null 2>&1 && [[ -n "$(docker compose ps -q postgrest 2>/dev/null)" ]]; then
+  log "Restarting the local postgrest container to reload its schema cache..."
+  if docker compose restart postgrest >/dev/null 2>&1; then
+    log "✓ Local PostgREST restarted"
+  else
+    log "✗ Could not restart it. Run: docker compose restart postgrest"
+  fi
+else
+  log "PostgREST must reload its schema cache before the backend can see this change:"
+  log "  local:   docker compose restart postgrest"
+fi
+log "Railway: restart the postgrest service there too, before deploying the backend."
 log "Skip it only if no migration above added or renamed a table, column or function."
