@@ -5,27 +5,58 @@ import { PROVIDER_META } from "../constants";
 import { CircleCheckIcon } from "lucide-react";
 import DevIcon from "@/components/DevIcon";
 import { hasDevIcon } from "@/data/devicons";
+import InfraLockNote from "./InfraLockNote";
 
 /** Cloud-provider slug → the devicon we ship (PROVIDER_META's own slug is broken). */
 const PROVIDER_ICON: Record<string, string> = { aws: "aws", gcp: "googlecloud" };
 
-export default function StepProvider({ state, providers, onChange }: {
+export default function StepProvider({ state, providers, locked, projectId, onCloseWizard, onChange }: {
   state: WizardState;
   providers: Provider[];
+  /**
+   * Infrastructure is live, so the provider cannot change: the pipeline reuses
+   * the existing server and would deploy to the old cloud while the deployment
+   * row recorded the new one. See InfraLockNote.
+   */
+  locked?: boolean;
+  projectId: string;
+  onCloseWizard: () => void;
   onChange: (provider: string, providerId: string) => void;
 }) {
   const fid = useId();
   const slugs = Object.keys(PROVIDER_META);
   const accountsFor = (slug: string) => providers.filter((p) => p.provider === slug);
   const selectedAccounts = accountsFor(state.selectedProvider);
+  // Locked: the alternatives are not choices, so they are not shown. Only what
+  // is running, stated as a fact — the same treatment the Target step gives a
+  // server-only repository.
+  const shownSlugs = locked ? slugs.filter((slug) => slug === state.selectedProvider) : slugs;
+  const shownAccounts = locked
+    ? selectedAccounts.filter((p) => p.id === state.selectedProviderId)
+    : selectedAccounts;
 
   return (
-    <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+    <div className="flex flex-col gap-6">
+      {/* Full width and above both columns: the lock applies to the provider
+          AND the account, so it is not a caption for one of them. It leads for
+          the same reason as on the Plan step — the user came here to change
+          something, and this is the answer to why they cannot. */}
+      {locked && (
+        /* Deliberately not "your server": the same lock applies to a static
+           site, whose infrastructure is a bucket and a CDN. */
+        <InfraLockNote projectId={projectId} onNavigate={onCloseWizard}>
+          This project&apos;s infrastructure already runs on this account and a redeploy reuses it,
+          so switching cloud here would leave it running and billing while the new one is built
+          elsewhere.
+        </InfraLockNote>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
       {/* ── Provider ─────────────────────────────────────────────── */}
       <div>
         <p className="mb-3 text-sm text-text-secondary">Cloud provider</p>
         <div className="flex flex-col gap-2">
-          {slugs.map((slug) => {
+          {shownSlugs.map((slug) => {
             const meta = PROVIDER_META[slug];
             const accounts = accountsFor(slug);
             const connected = accounts.length > 0;
@@ -61,6 +92,7 @@ export default function StepProvider({ state, providers, onChange }: {
               <button
                 key={slug}
                 type="button"
+                disabled={locked}
                 aria-pressed={selected}
                 onClick={() => onChange(slug, accounts[0].id)}
                 className={`flex items-center gap-3 rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
@@ -72,31 +104,39 @@ export default function StepProvider({ state, providers, onChange }: {
                 {logo}
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-text">{meta.name}</p>
-                  <p className="text-xs text-text-muted">{accounts.length} account{accounts.length === 1 ? "" : "s"}</p>
+                  {/* The account count is a measure of choice, and locked there
+                      is none — "2 accounts" beside a single offered account read
+                      as a second option that is simply missing. */}
+                  <p className="text-xs text-text-muted">
+                    {locked ? "In use" : `${accounts.length} account${accounts.length === 1 ? "" : "s"}`}
+                  </p>
                 </div>
                 {selected && <CircleCheckIcon className="size-4 shrink-0 text-primary-500" />}
               </button>
             );
           })}
         </div>
-        <p className="mt-3 text-xs text-text-muted">
-          A provider must be connected in Settings before you can deploy to it.
-        </p>
+        {!locked && (
+          <p className="mt-3 text-xs text-text-muted">
+            A provider must be connected in Settings before you can deploy to it.
+          </p>
+        )}
       </div>
 
       {/* ── Account ──────────────────────────────────────────────── */}
       <div className="flex flex-col">
         <p className="mb-3 text-sm text-text-secondary">Account</p>
-        {state.selectedProvider && selectedAccounts.length > 0 ? (
+        {state.selectedProvider && shownAccounts.length > 0 ? (
           <div role="radiogroup" aria-labelledby={`${fid}-acct`} className="flex flex-col gap-1.5">
             <span id={`${fid}-acct`} className="sr-only">Select account</span>
-            {selectedAccounts.map((p) => {
+            {shownAccounts.map((p) => {
               const active = state.selectedProviderId === p.id;
               return (
                 <button
                   key={p.id}
                   type="button"
                   role="radio"
+                  disabled={locked}
                   aria-checked={active}
                   onClick={() => onChange(state.selectedProvider, p.id)}
                   className={`flex items-center gap-3 rounded-lg border-2 px-3 py-2.5 text-left transition-all ${
@@ -120,6 +160,7 @@ export default function StepProvider({ state, providers, onChange }: {
             Select a connected provider to choose an account.
           </div>
         )}
+      </div>
       </div>
     </div>
   );

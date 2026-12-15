@@ -2,6 +2,7 @@ import type { WizardState } from "../types";
 import { PROVIDER_REGIONS } from "../constants";
 import { getPlans } from "../plans";
 import { CircleCheckIcon, FlaskConicalIcon, RocketIcon } from "lucide-react";
+import InfraLockNote from "./InfraLockNote";
 
 /**
  * Step 4 — Plan: HOW BIG and WHERE.
@@ -12,9 +13,17 @@ import { CircleCheckIcon, FlaskConicalIcon, RocketIcon } from "lucide-react";
  * the machine — and Docker Compose's follow-up configuration had no sensible
  * home among region and instance-size cards.
  */
-export default function StepEnvironment({ state, templateId, onChange, onRegionChange }: {
+export default function StepEnvironment({ state, templateId, locked, projectId, onCloseWizard, onChange, onRegionChange }: {
   state: WizardState;
   templateId?: string;
+  /**
+   * Infrastructure is live. Region and size only take effect when a server is
+   * provisioned, so while one is running these are a read-out of what the
+   * machine is, not a choice. See InfraLockNote.
+   */
+  locked?: boolean;
+  projectId: string;
+  onCloseWizard: () => void;
   onChange: (env: "staging" | "production", plan: number) => void;
   onRegionChange: (region: string) => void;
 }) {
@@ -22,17 +31,36 @@ export default function StepEnvironment({ state, templateId, onChange, onRegionC
   const regions = PROVIDER_REGIONS[state.selectedProvider] || [];
   // A static deploy consumes no instance, so the sizing cards do not apply.
   const isStatic = state.deployStrategy === "static";
+  // Locked: show only what is running. The other regions and sizes are not
+  // options until the server is released, and rendering them as cards would
+  // present them as ones.
+  const shownRegions = locked ? regions.filter((r) => r.id === state.tofuRegion) : regions;
+  const shownPlans = locked ? plans.filter((_, i) => i === state.selectedPlan) : plans;
 
   return (
     <div className="space-y-4">
+      {/* First, not last: environment, region and size are the three things a
+          running server fixes, and all three render above the fold while this
+          explanation would sit below it. A lock without its reason is the
+          confusion this was added to remove. */}
+      {locked && (
+        <InfraLockNote projectId={projectId} onNavigate={onCloseWizard} variant={isStatic ? "static" : "server"} />
+      )}
+
       {/* Environment toggle */}
       <div>
         <p className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">Environment</p>
         <div className="flex rounded-lg overflow-hidden border border-border w-fit">
-          {(["staging", "production"] as const).map((env) => (
+          {(["staging", "production"] as const)
+            // The toggle's only effect is which instance sizes the plan cards
+            // offer, so with the plan locked it would re-pick a plan index and
+            // change nothing else.
+            .filter((env) => !locked || state.environment === env)
+            .map((env) => (
             <button
               key={env}
               type="button"
+              disabled={locked}
               aria-pressed={state.environment === env}
               onClick={() => {
                 const newPlans = getPlans(state.selectedProvider, env, state.servicesModes, templateId);
@@ -53,15 +81,26 @@ export default function StepEnvironment({ state, templateId, onChange, onRegionC
         </div>
       </div>
 
-      {/* Region selector */}
-      {regions.length > 0 && (
+      {/* Region — offered for a static deploy too. It is where the origin
+          bucket lives, which bounds every cache-miss fetch from the CDN edge,
+          decides where the objects physically sit, and is the region the stack
+          is created in. (The pipeline ignored it until the deploy request's
+          region reached `stageProviderCredentials`.) */}
+      {shownRegions.length > 0 && (
         <div>
           <p className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">Region</p>
+          {isStatic && !locked && (
+            <p className="mb-2 text-xs/relaxed text-text-muted">
+              Your site is served from the edge everywhere. This is where its storage bucket lives —
+              the origin the CDN fetches from when a cache misses.
+            </p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-48 overflow-y-auto scrollbar-hide">
-            {regions.map((r) => (
+            {shownRegions.map((r) => (
               <button
                 key={r.id}
                 type="button"
+                disabled={locked}
                 aria-pressed={state.tofuRegion === r.id}
                 onClick={() => onRegionChange(r.id)}
                 className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-left text-xs transition-all ${
@@ -84,14 +123,18 @@ export default function StepEnvironment({ state, templateId, onChange, onRegionC
       {/* Plans — instance sizing only applies when a server is provisioned. */}
       {!isStatic && (
       <div>
-        <p className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">Deployment Plans</p>
+        <p className="text-xs font-semibold text-text-muted uppercase tracking-wide mb-2">
+          {locked ? "Current plan" : "Deployment Plans"}
+        </p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {plans.map((plan, i) => {
+          {shownPlans.map((plan) => {
+            const i = plans.indexOf(plan);
             const selected = state.selectedPlan === i;
             return (
               <button
                 key={plan.tier}
                 type="button"
+                disabled={locked}
                 aria-pressed={selected}
                 onClick={() => onChange(state.environment, i)}
                 className={`flex flex-col p-4 rounded-xl border-2 text-left transition-all ${

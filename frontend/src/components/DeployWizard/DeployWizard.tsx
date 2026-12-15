@@ -4,22 +4,32 @@ import { useDeployWizard } from "./useDeployWizard";
 import Modal from "../Modal";
 import Button from "../ui/Button";
 import Stepper from "./steps/Stepper";
+import StepReview from "./steps/StepReview";
 import StepProvider from "./steps/StepProvider";
 import StepAnalysis from "./steps/StepAnalysis";
 import StepTarget from "./steps/StepTarget";
 import StepEnvironment from "./steps/StepEnvironment";
 import StepDeploy from "./steps/StepDeploy";
 import RocketIcon from "../icons/outlined/RocketIcon";
-import { ArrowLeftIcon, ArrowRightIcon, RotateCwIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, RotateCwIcon, SlidersHorizontalIcon } from "lucide-react";
 
 export default function DeployWizard({ open, onClose, project, analysis, analysisLoading, analysisError, providers, onDeployComplete }: DeployWizardProps) {
   const {
     step, direction, state, setState,
     deployError,
     canNext, handleNext, handleBack,
+    reviewing, deployReviewed, editReviewed,
     startDeploy, cancelDeploy, cancellingDeploy,
     isDeploying,
   } = useDeployWizard({ open, project, analysis, analysisLoading, providers, onDeployComplete });
+
+  // A running server fixes the provider, the region and the machine size: the
+  // pipeline reuses it and never compares those against it, so offering them as
+  // choices is offering an answer the deploy will not honour. They unlock when
+  // the infrastructure is torn down. `torn_down` and `none` both mean nothing
+  // is running; only `live` locks (a PARTIAL teardown leaves it `live` on
+  // purpose, because resources may remain).
+  const infraLocked = project.infraState === "live";
 
   return (
     // Closing mid-deploy is allowed: the pipeline is a pg-boss job, so closing
@@ -31,9 +41,26 @@ export default function DeployWizard({ open, onClose, project, analysis, analysi
       title={step === STEP.DEPLOY ? "Deploying…" : "Deploy"}
       size="xl"
       fixedHeight
-      scrollResetKey={step}
-      headerExtra={<Stepper current={step} steps={STEPS} />}
+      scrollResetKey={reviewing ? "review" : step}
+      // No stepper on the review screen: it is not one of the steps, and showing
+      // the flow with step 1 lit would promise four screens the user is about to
+      // skip.
+      headerExtra={reviewing ? undefined : <Stepper current={step} steps={STEPS} />}
       footer={
+        reviewing ? (
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="outline" size="lg" onClick={editReviewed} iconLeft={<SlidersHorizontalIcon className="size-4" />}>
+              Change settings
+            </Button>
+            {/* The deploy request carries the repository analysis (stack,
+                services, build method), so deploying before it resolves would
+                send less than the last deploy did. */}
+            <Button variant="primary" size="lg" onClick={deployReviewed} loading={analysisLoading}>
+              <RocketIcon />
+              Deploy
+            </Button>
+          </div>
+        ) : (
         <div className="flex items-center justify-between">
           <div>
             {step > STEP.PROVIDER && step <= STEP.DEPLOY && !isDeploying && (
@@ -83,18 +110,33 @@ export default function DeployWizard({ open, onClose, project, analysis, analysi
             )}
           </div>
         </div>
+        )
       }
     >
       {/* Keyed by step so each advance remounts and replays the directional
-          slide-in; the direction decides which side it enters from. */}
+          slide-in; the direction decides which side it enters from. The review
+          screen takes its own key so leaving it animates like any other
+          advance. */}
       <div
-        key={step}
+        key={reviewing ? "review" : step}
         className={direction === "back" ? "wizard-step-back" : "wizard-step-forward"}
       >
-      {step === STEP.PROVIDER && (
+      {reviewing && (
+        <StepReview
+          state={state}
+          project={project}
+          providers={providers}
+          analysis={analysis}
+          onCloseWizard={onClose}
+        />
+      )}
+      {!reviewing && step === STEP.PROVIDER && (
         <StepProvider
           state={state}
           providers={providers}
+          locked={infraLocked}
+          projectId={project.id}
+          onCloseWizard={onClose}
           onChange={(provider, providerId) => setState(prev => ({
             ...prev,
             selectedProvider: provider,
@@ -133,6 +175,9 @@ export default function DeployWizard({ open, onClose, project, analysis, analysi
         <StepEnvironment
           state={state}
           templateId={project.sourceType === "template" ? project.template : undefined}
+          locked={infraLocked}
+          projectId={project.id}
+          onCloseWizard={onClose}
           onChange={(env, plan) => setState(prev => ({ ...prev, environment: env, selectedPlan: plan }))}
           onRegionChange={(region) => setState(prev => ({ ...prev, tofuRegion: region }))}
         />
