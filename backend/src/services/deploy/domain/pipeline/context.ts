@@ -50,6 +50,8 @@ export class PipelineContext {
   knownPlatform = "";
   healthCheckEnabled = false;
   healthCheckUrl = "";
+  /** Times this project's infrastructure has been released. See staticSiteBucketName. */
+  infraGeneration = 1;
   /**
    * Infra recorded by this project's last successful deployment, when there is
    * one. Read so a redeploy acts on the resources the project already owns

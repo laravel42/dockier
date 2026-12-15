@@ -60,16 +60,27 @@ function sanitizeBucketFragment(name: string, maxLength: number): string {
 /**
  * Bucket holding the built site.
  *
- * Derived from the account id and the repo name ONLY — deliberately stable
- * across deploys. `destroy()` recomputes this name to delete the bucket, and the
+ * Derived from the account id and the repo name — deliberately stable across
+ * deploys. `destroy()` recomputes this name to delete the bucket, and the
  * CloudFormation stack's origin points at it, so folding anything per-deploy
  * (a deployment id, a commit) into the name would create a fresh bucket on every
  * deploy, orphan the previous one, and leave teardown deleting the wrong thing.
+ *
+ * `generation` is the one thing that does change it, and it changes only when a
+ * teardown releases the infrastructure (`projects.settings.infraGeneration`).
+ * S3 bucket names are global and are NOT immediately reusable after a delete:
+ * recreating one answers `OperationAborted` — "a conflicting conditional
+ * operation is currently in progress" — for minutes, so a teardown followed by
+ * a redeploy failed on the name it had just released. A per-teardown counter
+ * sidesteps that while staying stable for retries and ordinary redeploys, which
+ * is what keeps teardown able to find the bucket. Generation 1 (and an absent
+ * one) keeps the original name, so existing sites are untouched.
  */
-export function staticSiteBucketName(accountId: string, repoName: string): string {
-  const fixed = `${BUCKET_PREFIX}-${accountId}--static`.length;
+export function staticSiteBucketName(accountId: string, repoName: string, generation = 1): string {
+  const suffix = generation > 1 ? `-g${generation}` : "";
+  const fixed = `${BUCKET_PREFIX}-${accountId}--static${suffix}`.length;
   const repo = sanitizeBucketFragment(repoName, MAX_BUCKET_NAME - fixed);
-  return `${BUCKET_PREFIX}-${accountId}-${repo}-static`;
+  return `${BUCKET_PREFIX}-${accountId}-${repo}-static${suffix}`;
 }
 
 /** Bucket used to stage CloudFormation templates. One per account. */
@@ -222,7 +233,7 @@ export class AwsS3Adapter implements DeployAdapter {
     // name depends on the repo name, so after a repo rename a fresh derivation
     // uploads the site to a new bucket while the CloudFront origin still points
     // at the old one — the deploy reports success and serves stale content.
-    const websiteBucket = ctx.priorStaticBucket || staticSiteBucketName(accountId, repoName);
+    const websiteBucket = ctx.priorStaticBucket || staticSiteBucketName(accountId, repoName, ctx.infraGeneration);
     await appendLog(`${stageMarker(NATIVE_STAGE.UPLOAD)} ── Upload to S3 ───────────────────`);
     await appendLog(`ℹ Bucket: ${websiteBucket}`);
 
@@ -463,7 +474,10 @@ export class AwsS3Adapter implements DeployAdapter {
             errors,
           };
         }
-        bucketName = staticSiteBucketName(accountId, ctx.appName);
+        // The project's CURRENT generation, so a bucket created after a previous
+        // teardown is still found when its deployment never recorded the name
+        // (a deploy that failed before success writes no infra).
+        bucketName = staticSiteBucketName(accountId, ctx.appName, ctx.infraGeneration);
       }
       const { S3Client, ListObjectsV2Command, DeleteObjectsCommand, DeleteBucketCommand } = await getS3();
       const s3 = new S3Client({ region: ctx.region, credentials });

@@ -46,6 +46,37 @@ describe("staticSiteBucketName", () => {
     expect(staticSiteBucketName(ACCOUNT, "site-a")).not.toBe(staticSiteBucketName(ACCOUNT, "site-b"));
   });
 
+  /**
+   * The one thing that moves the name, and only a teardown moves it.
+   *
+   * A bucket name is not reusable the moment it is deleted: recreating it
+   * answers `OperationAborted` for minutes, which is how a teardown followed by
+   * a redeploy failed on the name it had just released. Stability still holds
+   * where it has to — within a generation, and for every project that has never
+   * been torn down.
+   */
+  describe("infrastructure generation", () => {
+    it("keeps the original name before any teardown", () => {
+      expect(staticSiteBucketName(ACCOUNT, "web-inky", 1)).toBe(staticSiteBucketName(ACCOUNT, "web-inky"));
+    });
+
+    it("names a different bucket after a teardown released the previous one", () => {
+      expect(staticSiteBucketName(ACCOUNT, "web-inky", 2)).toBe("dockier-251486138355-web-inky-static-g2");
+      expect(staticSiteBucketName(ACCOUNT, "web-inky", 3)).not.toBe(staticSiteBucketName(ACCOUNT, "web-inky", 2));
+    });
+
+    it("stays stable within a generation, so retries and redeploys reuse one bucket", () => {
+      expect(staticSiteBucketName(ACCOUNT, "web-inky", 4)).toBe(staticSiteBucketName(ACCOUNT, "web-inky", 4));
+    });
+
+    it("still fits in 63 characters with a long repo name", () => {
+      const name = staticSiteBucketName(ACCOUNT, "a".repeat(200), 12);
+      expect(name.length).toBe(63);
+      expect(name.endsWith("-static-g12")).toBe(true);
+      expect(name).toMatch(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/);
+    });
+  });
+
   describe("S3 naming rules", () => {
     const cases: Array<[string, string]> = [
       ["My_Repo.Name", "underscores and dots"],

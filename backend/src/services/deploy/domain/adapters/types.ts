@@ -76,6 +76,12 @@ export interface AdapterContext {
    * one the CDN origin points at. Absent on a first deploy.
    */
   priorStaticBucket?: string;
+  /**
+   * How many times this project's infrastructure has been released, which is
+   * what makes a fresh bucket name after a teardown (see `staticSiteBucketName`).
+   * Only consulted when there is no `priorStaticBucket` to reuse.
+   */
+  infraGeneration?: number;
   shortId: string;
   region: string;
   repoDir: string;
@@ -127,6 +133,11 @@ export interface DestroyContext {
   stackName: string;
   /** Persisted static-site bucket, when the deployment recorded one. */
   staticBucket?: string;
+  /**
+   * The project's infrastructure generation, for deriving a bucket name when
+   * the deployment recorded none. See `staticSiteBucketName`.
+   */
+  infraGeneration?: number;
   region: string;
   credential: ProviderCredential;
   /** The full tofu_script column value (Pulumi program + optional state after STATE marker) */

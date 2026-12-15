@@ -77,6 +77,8 @@ export interface ProjectContext {
   knownPlatform: string;
   healthCheckEnabled: boolean;
   healthCheckUrl: string;
+  /** Times this project's infrastructure has been released; 1 until a teardown. */
+  infraGeneration: number;
 }
 
 export interface ProviderResult {
@@ -96,10 +98,11 @@ export async function loadProjectContext(
   let knownPlatform = "";
   let healthCheckEnabled = false;
   let healthCheckUrl = "";
+  let infraGeneration = 1;
 
   if (!event.projectId || !event.tenantId) {
     await logger.info("No projectId/tenantId — skipping env/script fetch");
-    return { envVars, deployScript, knownPlatform, healthCheckEnabled, healthCheckUrl };
+    return { envVars, deployScript, knownPlatform, healthCheckEnabled, healthCheckUrl, infraGeneration };
   }
 
   // Load env vars
@@ -124,6 +127,7 @@ export async function loadProjectContext(
       knownPlatform = projectConfig.platform;
       healthCheckEnabled = projectConfig.healthCheckEnabled;
       healthCheckUrl = projectConfig.healthCheckUrl;
+      infraGeneration = projectConfig.infraGeneration;
     }
     if (deployScript) {
       await logger.info("Deploy script loaded from project settings");
@@ -132,7 +136,7 @@ export async function loadProjectContext(
     obsLogger.warn({ err: settingsErr, projectId: event.projectId }, "[deploy] Failed to load project settings");
   }
 
-  return { envVars, deployScript, knownPlatform, healthCheckEnabled, healthCheckUrl };
+  return { envVars, deployScript, knownPlatform, healthCheckEnabled, healthCheckUrl, infraGeneration };
 }
 
 // ─── Stage 6: Build Adapter Context ───────────────────────────────
@@ -153,6 +157,7 @@ export function buildAdapterContext(ctx: {
   runCmd: RunCmdFn;
   stackName: string;
   priorStaticBucket?: string;
+  infraGeneration?: number;
 }): AdapterContext {
   const detectedStack = toDetectedStack(ctx.repoConfig);
 
@@ -161,6 +166,7 @@ export function buildAdapterContext(ctx: {
     repoName: ctx.repoName,
     stackName: ctx.stackName,
     priorStaticBucket: ctx.priorStaticBucket,
+    infraGeneration: ctx.infraGeneration,
     shortId: ctx.shortId,
     region: ctx.region,
     repoDir: ctx.repoDir,

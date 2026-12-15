@@ -14,6 +14,13 @@ export interface ProjectDeployConfig {
   deployScript: string;
   healthCheckEnabled: boolean;
   healthCheckUrl: string;
+  /**
+   * How many times this project's infrastructure has been torn down, counting
+   * from 1. Only the static adapter reads it, to name a bucket S3 will accept
+   * right after a teardown released the previous one — see
+   * `staticSiteBucketName`. Absent or unparseable means 1.
+   */
+  infraGeneration: number;
 }
 
 /**
@@ -49,11 +56,14 @@ export async function getProjectDeployConfig(projectId: string, tenantId: string
   let deployScript = "";
   let healthCheckEnabled = false;
   let healthCheckUrl = "";
+  let infraGeneration = 1;
   if (data.settings && typeof data.settings === "object" && !Array.isArray(data.settings)) {
     const settings = data.settings as Record<string, unknown>;
     deployScript = settings.deployScript as string ?? "";
     healthCheckEnabled = settings.healthCheckEnabled === true;
     healthCheckUrl = settings.healthCheckUrl as string ?? "";
+    const generation = Number(settings.infraGeneration);
+    if (Number.isInteger(generation) && generation > 1) infraGeneration = generation;
   }
 
   return {
@@ -61,5 +71,6 @@ export async function getProjectDeployConfig(projectId: string, tenantId: string
     deployScript,
     healthCheckEnabled,
     healthCheckUrl,
+    infraGeneration,
   };
 }

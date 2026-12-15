@@ -50,8 +50,31 @@ export async function stageProviderCredentials(ctx: PipelineContext): Promise<vo
   }
 
   ctx.provider = rawProvider;
-  ctx.region = creds.region || "us-east-1";
 
+  // The region chosen for THIS deploy wins over the provider's default.
+  //
+  // It used to be ignored here, which made the wizard's region grid a control
+  // that changed nothing on the only strategy this pipeline still serves:
+  // static sites went to whatever region the provider credentials carried.
+  // The region is not cosmetic behind a CDN — it is where the origin bucket
+  // lives, so it sets the floor on every cache-miss fetch, decides where the
+  // objects physically sit, and is the region the CloudFormation/Pulumi stack
+  // is created in.
+  //
+  // Safe to change between deploys only because a changed region means a NEW
+  // stack and bucket while the old ones keep billing: the wizard locks the
+  // field while `projects.infra_state` is `live`, and teardown reads each
+  // stack's own region from `deployments.infra`, so a stack created in
+  // eu-west-1 is still destroyed in eu-west-1 afterwards.
+  //
+  // The fallback is per-provider because "us-east-1" is not a valid GCS
+  // location: a GCP provider saved without a region used to reach the Pulumi
+  // program with an AWS region.
+  ctx.region = ctx.event.region || creds.region || (rawProvider === "gcp" ? "us-central1" : "us-east-1");
+
+  // A supplied Pulumi program still wins: its region is baked into the program
+  // text, so ctx.region must match it or the stack and the context disagree.
+  // Wizard deploys send no script, so this does not override a user's choice.
   if (ctx.event.tofuScript) {
     const scriptRegion = extractRegionFromScript(ctx.event.tofuScript);
     if (scriptRegion) ctx.region = scriptRegion;
@@ -93,6 +116,7 @@ export async function stageLoadProjectContext(ctx: PipelineContext): Promise<voi
   ctx.knownPlatform = result.knownPlatform;
   ctx.healthCheckEnabled = result.healthCheckEnabled;
   ctx.healthCheckUrl = result.healthCheckUrl;
+  ctx.infraGeneration = result.infraGeneration;
 
   // What the project already owns, so provision updates those resources rather
   // than deriving new names from the current repo name (see ctx.stackName).
@@ -196,6 +220,7 @@ export async function stageProvision(ctx: PipelineContext): Promise<void> {
     runCmd: ctx.runCmd,
     stackName: ctx.stackName,
     priorStaticBucket: ctx.priorInfra?.staticBucket,
+    infraGeneration: ctx.infraGeneration,
   });
   ctx.adapterCtx = adapterCtx;
 

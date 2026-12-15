@@ -21,6 +21,7 @@ import { getAdapter } from "../adapters/index.js";
 import type { DestroyContext, DestroyResult } from "../adapters/types.js";
 import { teardownDokployProject, type DokployTeardownResult } from "./dokploy-teardown.js";
 import { projectBelongsToTenant } from "../../../../shared/service-clients/tenant-ownership.js";
+import { getProjectDeployConfig } from "../../../../shared/service-clients/projects.js";
 import { DeployError } from "../providers.js";
 
 /**
@@ -36,6 +37,14 @@ export interface ResolvedStack {
   stackName: string;
   /** Static-site bucket recorded by the deployment, when it recorded one. */
   staticBucket?: string;
+  /**
+   * The project's current infrastructure generation, for the case where the
+   * deployment recorded no bucket name and the adapter has to derive one. A
+   * deploy that failed before success writes no infra, so without this the
+   * derivation would answer with the generation-1 name and leave the bucket
+   * that attempt actually created. See `staticSiteBucketName`.
+   */
+  infraGeneration?: number;
   /** Cloud region */
   region: string;
   /** Provider credential id (server_providers.id) */
@@ -194,6 +203,7 @@ export async function destroyStack(resolved: ResolvedStack): Promise<DestroyResu
     // the repo has been renamed.
     stackName: resolved.stackName,
     staticBucket: resolved.staticBucket,
+    infraGeneration: resolved.infraGeneration,
     region: resolved.region || "us-east-1",
     credential: creds.credential,
     tofuScript: resolved.tofuScript,
@@ -225,6 +235,50 @@ async function setProjectInfraState(projectId: string, tenantId: string, state: 
     .eq("organization_id", tenantId);
   if (error) {
     logger.warn({ err: error, projectId, state }, "[teardown] Failed to update project infra_state");
+  }
+}
+
+/**
+ * Count this teardown, so the next deploy derives a bucket name S3 will accept.
+ *
+ * An S3 bucket name is not immediately reusable after a delete: recreating it
+ * answers `OperationAborted` for minutes, which is how a teardown followed by a
+ * redeploy failed on the name it had just released. `staticSiteBucketName`
+ * folds this counter into the name, so each generation gets its own bucket.
+ *
+ * Read-modify-write on the jsonb column, like every other settings write here.
+ * A lost increment under two concurrent teardowns only puts the next deploy back
+ * to reusing the released name, where `ensureS3Bucket`'s retry still covers it.
+ * Best effort: a teardown that deleted everything must not be reported as failed
+ * because a counter could not be written.
+ */
+async function bumpInfraGeneration(projectId: string, tenantId: string): Promise<void> {
+  const { data, error } = await dbClient
+    .from("projects")
+    .select("settings")
+    .eq("id", projectId)
+    .eq("organization_id", tenantId)
+    .maybeSingle();
+
+  if (error || !data) {
+    logger.warn({ err: error, projectId }, "[teardown] Could not read settings to count the teardown");
+    return;
+  }
+
+  const settings = (data.settings && typeof data.settings === "object" && !Array.isArray(data.settings)
+    ? data.settings
+    : {}) as Record<string, unknown>;
+  const current = Number(settings.infraGeneration);
+  const next = (Number.isInteger(current) && current > 1 ? current : 1) + 1;
+
+  const { error: writeError } = await dbClient
+    .from("projects")
+    .update({ settings: { ...settings, infraGeneration: next } as never })
+    .eq("id", projectId)
+    .eq("organization_id", tenantId);
+
+  if (writeError) {
+    logger.warn({ err: writeError, projectId }, "[teardown] Could not count the teardown");
   }
 }
 
@@ -378,7 +432,15 @@ export async function teardownProjectInfrastructure(
   // project whose strategy changed between deploys can legitimately have both,
   // so the two paths are additive rather than exclusive.
   const resolved = await resolve(projectId, tenantId);
-  const stacks = dokployActive ? resolved.filter(isNativeOnlyStack) : resolved;
+  // The generation the project's buckets were created with, for the stacks
+  // whose deployment recorded no bucket name (a deploy that failed before
+  // success writes no infra). Read once, after resolution, so the `resolve`
+  // seam stays replaceable in tests.
+  const infraGeneration = (await getProjectDeployConfig(projectId, tenantId))?.infraGeneration;
+  const stacks = (dokployActive ? resolved.filter(isNativeOnlyStack) : resolved).map((stack) => ({
+    ...stack,
+    infraGeneration: stack.infraGeneration ?? infraGeneration,
+  }));
 
   const stackResults: TeardownStackResult[] = [];
   for (const stack of stacks) {
@@ -416,6 +478,9 @@ export async function teardownProjectInfrastructure(
 
   if (stacksSucceeded && dokploySucceeded) {
     await setProjectInfraState(projectId, tenantId, "torn_down");
+    // Only now, and only on a complete teardown: the next deploy must not ask
+    // S3 for a bucket name this one just deleted (see staticSiteBucketName).
+    await bumpInfraGeneration(projectId, tenantId);
     logger.info({ projectId, stacks: stacks.length, dokploy: dokployResult?.status ?? "skipped" }, "[teardown] Project infrastructure torn down");
     const result: TeardownResult = {
       status: "torn_down",
