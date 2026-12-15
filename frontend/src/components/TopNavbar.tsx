@@ -25,7 +25,7 @@ export default function TopNavbar() {
   const { logout, email, userProfile } = useAuth();
   const navigate = useNavigate();
   const { preference, setPreference } = useTheme();
-  const { enabled: inAppEnabled } = useInAppNotificationsEnabled();
+  const { enabled: inAppEnabled, loading: inAppLoading, canView: canViewNotifications } = useInAppNotificationsEnabled();
 
   const signOut = () => {
     logout();
@@ -51,7 +51,16 @@ export default function TopNavbar() {
         </div>
 
         <div className="flex items-center justify-end gap-1">
-          {inAppEnabled && <NotificationDropdown />}
+          {/*
+            Rendered as soon as the user is allowed to see it, inert until the
+            channel answers — the bell used to be absent for two round trips and
+            then shove the rest of the bar sideways. A user without
+            `notification:view`, or whose tenant disabled the in-app channel,
+            still gets no bell at all.
+          */}
+          {(inAppEnabled || (canViewNotifications && inAppLoading)) && (
+            <NotificationDropdown disabled={!inAppEnabled} />
+          )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

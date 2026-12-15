@@ -88,7 +88,8 @@ function NotificationDropdownItem({
   );
 }
 
-export default function NotificationDropdown() {
+/** `disabled` keeps the bell in the bar while the notification channel is still unknown. */
+export default function NotificationDropdown({ disabled = false }: { disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -126,7 +127,8 @@ export default function NotificationDropdown() {
       <div className="relative" ref={ref}>
         <button
           onClick={() => setOpen(!open)}
-          className="relative flex size-9 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-card hover:text-text"
+          disabled={disabled}
+          className="relative flex size-9 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-card hover:text-text disabled:opacity-50 disabled:hover:bg-transparent"
           aria-label="Notifications"
           aria-expanded={open}
         >

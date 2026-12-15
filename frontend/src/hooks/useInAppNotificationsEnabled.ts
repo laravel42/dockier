@@ -18,7 +18,7 @@ const POLL_INTERVAL_MS = 60_000;
  * every 60s. Also listens for the `dockier:in-app-notifications-changed`
  * event for immediate updates when the user toggles channels.
  */
-export function useInAppNotificationsEnabled(): { enabled: boolean; loading: boolean } {
+export function useInAppNotificationsEnabled(): { enabled: boolean; loading: boolean; canView: boolean } {
   const { has, loading: permissionsLoading } = usePermissions();
   const canView = has("notification:view");
   const [enabled, setEnabled] = useState(false);
@@ -65,5 +65,8 @@ export function useInAppNotificationsEnabled(): { enabled: boolean; loading: boo
     return () => window.removeEventListener(IN_APP_NOTIFICATIONS_CHANGED_EVENT, onChange);
   }, [load]);
 
-  return { enabled, loading: permissionsLoading || loading };
+  // `canView` is exported so a caller can tell "still asking" from "answered no":
+  // the bell renders (inert) during the first while the channel is unknown, and
+  // not at all for a user who may never have it.
+  return { enabled, loading: permissionsLoading || loading, canView };
 }

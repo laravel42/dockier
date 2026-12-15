@@ -21,12 +21,12 @@ describe("useInAppNotificationsEnabled", () => {
   it("keeps the last known value and never re-enters loading when a refresh fails", async () => {
     listChannels.mockResolvedValueOnce({ channels: [{ type: "in_app", enabled: true }] });
     const { result } = renderHook(() => useInAppNotificationsEnabled());
-    await waitFor(() => expect(result.current).toEqual({ enabled: true, loading: false }));
+    await waitFor(() => expect(result.current).toEqual({ enabled: true, loading: false, canView: true }));
 
     listChannels.mockRejectedValueOnce(new Error("boom"));
     await act(async () => notifyInAppNotificationsChanged());
 
     await waitFor(() => expect(listChannels).toHaveBeenCalledTimes(2));
-    expect(result.current).toEqual({ enabled: true, loading: false });
+    expect(result.current).toEqual({ enabled: true, loading: false, canView: true });
   });
 });

@@ -43,6 +43,20 @@ function page(...titles: string[]) {
 describe("NotificationDropdown", () => {
   beforeEach(() => list.mockReset());
 
+  it("stays in the bar but inert while the channel is unknown", async () => {
+    // The bell used to be absent until two round trips answered, then shove the
+    // rest of the navbar sideways as it appeared.
+    list.mockResolvedValue(page());
+    render(<MemoryRouter><NotificationDropdown disabled /></MemoryRouter>);
+
+    const bell = screen.getByRole("button", { name: "Notifications" });
+    expect(bell).toBeDisabled();
+
+    await userEvent.click(bell);
+    expect(screen.queryByText("Notifications")).not.toBeInTheDocument();
+    expect(list).not.toHaveBeenCalled();
+  });
+
   it("fetches nothing until the panel is opened", async () => {
     list.mockResolvedValue(page());
     render(<MemoryRouter><NotificationDropdown /></MemoryRouter>);
