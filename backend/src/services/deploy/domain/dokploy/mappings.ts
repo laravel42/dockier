@@ -49,6 +49,13 @@ export interface ServerMapping {
    * migration 0096 — those ran in the provider's region, which is the fallback.
    */
   region: string | null;
+  /**
+   * Machine size the VM was launched with. Null when Dockier did not launch it
+   * (a pre-provisioned server) or for boxes provisioned before migration 0004 —
+   * in both cases the selected plan says nothing about the hardware, so this is
+   * "unknown" and never a default.
+   */
+  instanceType: string | null;
   serverStatus: string;
   /**
    * Dockier-owned SSH private key for this server, decrypted. Present only for
@@ -225,6 +232,7 @@ export async function getServer(projectId: string): Promise<ServerMapping | null
     serverIp: data.server_ip,
     instanceId: data.instance_id,
     region: data.region,
+    instanceType: data.instance_type,
     serverStatus: data.server_status,
     sshPrivateKey: decryptServerKey(data.ssh_private_key_encrypted, data.project_id),
   };
@@ -258,6 +266,8 @@ export async function upsertServer(params: {
   instanceId?: string;
   /** Region the VM was launched in. Omit to leave any stored region untouched. */
   region?: string;
+  /** Size the VM was launched with. Omit to leave any stored size untouched. */
+  instanceType?: string;
   serverStatus?: string;
   /**
    * Dockier-owned SSH private key (plaintext) to persist encrypted. Omit to
@@ -278,6 +288,9 @@ export async function upsertServer(params: {
     // later upsert that just refreshes status cannot blank the region teardown
     // needs to find the VM.
     ...(params.region ? { region: params.region } : {}),
+    // Same rule again: a status refresh must not blank the launched size, which
+    // is the only record of what the running box actually is.
+    ...(params.instanceType ? { instance_type: params.instanceType } : {}),
     // Only touch the key column when a new key is supplied, so redeploys that
     // reuse the box preserve the existing encrypted key.
     ...(params.sshPrivateKey ? { ssh_private_key_encrypted: encryptJson(params.sshPrivateKey) } : {}),
@@ -301,6 +314,7 @@ export async function upsertServer(params: {
     serverIp: row.server_ip,
     instanceId: row.instance_id,
     region: row.region,
+    instanceType: row.instance_type,
     serverStatus: row.server_status,
     sshPrivateKey: decryptServerKey(row.ssh_private_key_encrypted, row.project_id),
   };

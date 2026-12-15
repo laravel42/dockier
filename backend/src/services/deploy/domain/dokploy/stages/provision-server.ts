@@ -68,15 +68,14 @@ export interface ProvisionServerResult {
   reused: boolean;
   /**
    * Size of the machine that will run the build, when Dockier knows it: the
-   * type it just launched, or the plan's type for a box it provisioned earlier.
-   * Undefined for a server Dockier never launched (pre-provisioned/BYO), where
-   * the selected plan says nothing about the hardware. Consumers must treat
-   * undefined as "unknown" rather than assuming a size.
+   * type it just launched, or the type a reused box was launched with
+   * (`dokploy_servers.instance_type`, migration 0004).
    *
-   * shortcut: a reused box reports the plan's type, not the type it was
-   * launched with, because the launched type is not persisted — a plan change
-   * between deploys is reported optimistically until the old box is replaced.
-   * Upgrade by storing the launched type on dokploy_servers.
+   * Undefined for a server Dockier never launched (pre-provisioned/BYO) and for
+   * one provisioned before that column existed, where the selected plan says
+   * nothing about the hardware. Consumers must treat undefined as "unknown"
+   * rather than assuming a size — this value is logged, and the deploy log is
+   * the user's only window into their build server.
    */
   instanceType?: string;
 }
@@ -120,9 +119,12 @@ export async function stageProvisionServer(params: {
         dokployServerId: existing.dokployServerId,
         serverIp: existing.serverIp,
         reused: true,
-        // No instanceId means Dockier never launched this box, so its size is
-        // unknown regardless of the selected plan.
-        instanceType: existing.instanceId ? instanceType : undefined,
+        // What this box IS, never what the deploy asked for. The plan selected
+        // now does not resize a running machine — reporting it said "t3.medium"
+        // for a box still running whatever the first deploy launched. No
+        // instanceId means Dockier never launched this box at all, so its size
+        // is unknown; so is a box provisioned before instance_type existed.
+        instanceType: existing.instanceId ? existing.instanceType ?? undefined : undefined,
       };
     }
 
@@ -246,7 +248,9 @@ async function provisionAwsServer(params: {
   // would otherwise leave a running instance with no dokploy_servers row —
   // orphaned and invisible to teardown. dokployServerId is "" until the Dokploy
   // server is registered (the column is nullable TEXT, so "" is accepted).
-  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, region, serverStatus: "provisioning" });
+  // `launchedType` is what the cloud actually gave us, which can differ from the
+  // requested size, so it is recorded here rather than the plan's value.
+  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, region, instanceType: launchedType, serverStatus: "provisioning" });
 
   // Wait for SSH before handing the box to Dokploy's setup (which SSHes in).
   await log(`[stage:provision-server] Waiting for SSH on ${serverIp}:22...`);
@@ -316,7 +320,7 @@ async function provisionGcpServer(params: {
 
   // Persist the VM's instanceId immediately (see the AWS path for rationale):
   // a VM provisioned but not yet registered must still leave a row for teardown.
-  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, region, serverStatus: "provisioning" });
+  await upsertServer({ projectId, providerId, dokployServerId: "", serverIp, instanceId, region, instanceType: launchedType, serverStatus: "provisioning" });
 
   await log(`[stage:provision-server] Waiting for SSH on ${serverIp}:22...`);
   const reachable = await waitForSsh(serverIp, 22, {
@@ -568,6 +572,7 @@ export async function registerServerInDokploy(params: {
     serverIp,
     instanceId,
     region,
+    instanceType,
     serverStatus: "provisioning",
     sshPrivateKey,
   });

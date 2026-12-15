@@ -153,8 +153,11 @@ describe("AWS VM path — persist instanceId before SSH", () => {
     expect(provisionEc2Instance).toHaveBeenCalledWith(
       expect.objectContaining({ credentials: expect.objectContaining({ region: "eu-central-1" }) }),
     );
+    // The size the cloud actually launched, alongside the region: it is the only
+    // record of what the running box is, and a later deploy reports it rather
+    // than the plan selected then (see provision-server-reuse).
     expect(upsertServer).toHaveBeenCalledWith(
-      expect.objectContaining({ instanceId: "i-eu", region: "eu-central-1" }),
+      expect.objectContaining({ instanceId: "i-eu", region: "eu-central-1", instanceType: "t3.medium" }),
     );
   });
 });

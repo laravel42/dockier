@@ -728,6 +728,8 @@ export type Database = {
           server_ip: string;
           instance_id: string | null;
           region: string | null;
+          /** Size the VM was launched with; NULL when Dockier did not launch it (see migration 0004). */
+          instance_type: string | null;
           server_status: string;
           ssh_private_key_encrypted: string | null;
           created_at: string;

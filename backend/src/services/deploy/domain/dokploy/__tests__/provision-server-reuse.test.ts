@@ -116,17 +116,31 @@ describe("stageProvisionServer — reuse liveness", () => {
     expect(deleteServerMapping).not.toHaveBeenCalled();
   });
 
-  it("reports the selected size only for a box Dockier launched", async () => {
-    getServer.mockResolvedValue(READY_SERVER);
+  it("reports the size the reused box was LAUNCHED with, not the one selected now", async () => {
+    // The plan selected for this deploy does not resize a running machine, so
+    // answering with it reported a size the box does not have.
+    getServer.mockResolvedValue({ ...READY_SERVER, instanceType: "t3.medium" });
     ec2InstanceIsAlive.mockResolvedValue(true);
     const mine = await stageProvisionServer({
+      projectId: "proj-1", providerId: "prov-1", instanceType: "m6i.large", client: clientWithRecord(), log,
+    });
+    expect(mine.instanceType).toBe("t3.medium");
+  });
+
+  it("reports no size when the box's own size is unknown", async () => {
+    ec2InstanceIsAlive.mockResolvedValue(true);
+
+    // Provisioned before migration 0004 recorded the launched size.
+    getServer.mockResolvedValue(READY_SERVER);
+    const old = await stageProvisionServer({
       projectId: "proj-1", providerId: "prov-1", instanceType: "t3.small", client: clientWithRecord(), log,
     });
-    expect(mine.instanceType).toBe("t3.small");
+    expect(old.reused).toBe(true);
+    expect(old.instanceType).toBeUndefined();
 
     // No instanceId = a server Dockier never launched (pre-provisioned/BYO):
     // the selected plan says nothing about its hardware.
-    getServer.mockResolvedValue({ ...READY_SERVER, instanceId: null });
+    getServer.mockResolvedValue({ ...READY_SERVER, instanceId: null, instanceType: "t3.medium" });
     const byo = await stageProvisionServer({
       projectId: "proj-1", providerId: "prov-1", instanceType: "t3.small", client: clientWithRecord(), log,
     });
