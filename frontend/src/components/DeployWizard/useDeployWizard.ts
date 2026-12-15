@@ -8,9 +8,10 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { deployApi } from "@/services/api";
-import type { WizardState, RepoAnalysis, Provider } from "./types";
+import type { WizardState, RepoAnalysis, Provider, WizardProject } from "./types";
 import { INITIAL_WIZARD_STATE, STEP, getDefaultProviderSelection } from "./constants";
 import { getPlans } from "./plans";
+import { restoreDeployChoices, toSavedDeployChoices } from "./savedChoices";
 import { detectServiceModes } from "./envDetection";
 import { isServerOnly } from "./serverOnly";
 import { useStandardDeploy } from "./useStandardDeploy";
@@ -44,7 +45,7 @@ function analysisSyncKey(analysis: RepoAnalysis | null): string | null {
 
 interface UseDeployWizardParams {
   open: boolean;
-  project: { id: string; name: string; repository: string; branch: string; connectionId: string; sourceType?: string; template?: string };
+  project: WizardProject;
   analysis: RepoAnalysis | null;
   analysisLoading?: boolean;
   providers: Provider[];
@@ -58,6 +59,13 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
   const [direction, setDirection] = useState<"forward" | "back">("forward");
   const [state, setState] = useState<WizardState>({ ...INITIAL_WIZARD_STATE });
   const [deployError, setDeployError] = useState("");
+  /**
+   * Showing the review screen instead of the step flow. A boolean rather than a
+   * step index because the screen is conditional: a project deploying for the
+   * first time has nothing to review, and giving the stepper a sixth node that
+   * only sometimes exists would shift every step constant behind it.
+   */
+  const [reviewing, setReviewing] = useState(false);
 
   const { start: startStandardDeploy, cleanup: cleanupStandardDeploy } = useStandardDeploy();
 
@@ -65,6 +73,8 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
   const analysisSyncedKeyRef = useRef<string | null>(null);
   /** Compose path already used to pre-select the Docker Compose target. */
   const composeDefaultedForRef = useRef<string | null>(null);
+  /** The last deploy's target was restored, so the compose default must not overrule it. */
+  const restoredStrategyRef = useRef(false);
   const cleanupStandardDeployRef = useRef(cleanupStandardDeploy);
   cleanupStandardDeployRef.current = cleanupStandardDeploy;
 
@@ -78,6 +88,7 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
     if (justClosed) {
       analysisSyncedKeyRef.current = null;
       composeDefaultedForRef.current = null;
+      restoredStrategyRef.current = false;
       cleanupStandardDeployRef.current();
       return;
     }
@@ -89,8 +100,23 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
     setDeployError("");
     analysisSyncedKeyRef.current = null;
 
+    // The last deploy's answers come last: they are the user's own, so they win
+    // over the defaults — but only the ones still valid today (see savedChoices).
     const defaultProvider = getDefaultProviderSelection(providers);
-    setState({ ...INITIAL_WIZARD_STATE, ...(defaultProvider ?? {}) });
+    const restored = restoreDeployChoices(
+      project.settings,
+      providers,
+      project.sourceType === "template" ? project.template : undefined,
+    );
+    restoredStrategyRef.current = Boolean(restored.deployStrategy);
+    setState({ ...INITIAL_WIZARD_STATE, ...(defaultProvider ?? {}), ...restored });
+    // Review only what there is to review, and only when it can actually be
+    // deployed: with no provider resolved, Deploy would do nothing (startDeploy
+    // returns early) and the screen would be a dead end.
+    setReviewing(
+      Boolean(project.settings?.deploy) &&
+      Boolean(restored.selectedProviderId || defaultProvider?.selectedProviderId),
+    );
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on open; providers load in separate effect
   }, [open]);
 
@@ -116,7 +142,6 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
     analysisSyncedKeyRef.current = syncKey;
 
     setState((prev) => {
-      if (Object.keys(prev.servicesModes).length > 0) return prev;
       if (!analysis?.detectedServices?.length) return prev;
 
       const envVars = prev.envVars.length > 0
@@ -134,7 +159,14 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
       const hints: Record<string, string> = {};
       for (const svc of analysis.detectedServices) {
         const result = detection[svc.type];
-        modes[svc.type] = result?.mode || "vps";
+        // A mode the user chose by hand — in this session or on the last deploy,
+        // which is restored as an override — outranks detection. This used to be
+        // a blanket "any mode already set wins", which also skipped the hints and
+        // env vars below and so left the Analysis step with no explanation of
+        // what was detected.
+        modes[svc.type] = prev.manualServiceOverrides.includes(svc.type)
+          ? prev.servicesModes[svc.type] ?? result?.mode ?? "vps"
+          : result?.mode || "vps";
         if (result?.hint) hints[svc.type] = result.hint;
       }
 
@@ -165,8 +197,13 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
   // and silently undo a user who deliberately switched to Server. The ref is
   // cleared when the wizard closes (see the reset block above), so reopening
   // offers the default again.
+  //
+  // A target restored from the last deploy is not a default to improve on: the
+  // user already deployed this repository as a single container on purpose, and
+  // re-asserting compose here would silently switch the target back on every
+  // redeploy. The stale-compose reset below still applies to it.
   useEffect(() => {
-    if (!open || !analysis) return;
+    if (!open || !analysis || restoredStrategyRef.current) return;
     const compose = analysis.compose;
     if (!compose || compose.problems.length > 0) return;
     if (composeDefaultedForRef.current === compose.path) return;
@@ -218,6 +255,10 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
         analysis,
         repo,
         instanceType: selectedPlan?.instance,
+        // Saved on the project so the next run of the wizard opens on these
+        // answers. The tier is resolved here because this is where the plan
+        // list lives; the index it came from is not portable.
+        savedChoices: toSavedDeployChoices(state, selectedPlan?.tier),
         onStateUpdate: setState,
         onError: setDeployError,
         onComplete: () => onDeployCompleteRef.current?.(),
@@ -242,6 +283,22 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
       case STEP.PLAN: return state.selectedPlan >= 0;
       default: return false;
     }
+  };
+
+  // ─── Review screen ───────────────────────────────────────────────
+
+  /** Deploy the reviewed settings as they are, skipping the step flow. */
+  const deployReviewed = () => {
+    setReviewing(false);
+    setStep(STEP.DEPLOY);
+    startDeploy();
+  };
+
+  /** Open the full wizard on step 1, with the reviewed settings pre-selected. */
+  const editReviewed = () => {
+    setReviewing(false);
+    setDirection("forward");
+    setStep(STEP.PROVIDER);
   };
 
   const handleNext = async () => {
@@ -315,6 +372,9 @@ export function useDeployWizard({ open, project, analysis, analysisLoading, prov
     canNext,
     handleNext,
     handleBack,
+    reviewing,
+    deployReviewed,
+    editReviewed,
     startDeploy,
     cancelDeploy,
     cancellingDeploy,

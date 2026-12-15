@@ -30,8 +30,13 @@ export default function ComposeServices({
 
   // Seed the wizard's own state from the analysis once, so a user who changes
   // nothing still deploys the detected file and service.
+  //
+  // A path restored from the last deploy is kept, unless the repository no
+  // longer has that file: the <select> below would then hold a value none of
+  // its options carry, which renders as no selection at all while the deploy
+  // goes ahead with the missing file.
   useEffect(() => {
-    if (state.compose.path) return;
+    if (state.compose.path && compose.candidates.some((c) => c.path === state.compose.path)) return;
     onChange({
       path: compose.path,
       entryService: compose.entryService,

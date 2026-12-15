@@ -12,6 +12,7 @@ export type {
   ProjectTemplate,
   ProjectConfig,
   ProjectSettings,
+  SavedDeployChoices,
   InfraState,
   Deployment,
   DeploymentStatus,

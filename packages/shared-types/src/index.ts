@@ -15,6 +15,7 @@ export type {
   ProjectTemplate,
   ProjectConfig,
   ProjectSettings,
+  SavedDeployChoices,
   InfraState,
 } from "./project.js";
 

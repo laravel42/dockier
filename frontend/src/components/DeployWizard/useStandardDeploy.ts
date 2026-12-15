@@ -8,22 +8,17 @@
 
 import { useRef, useCallback } from "react";
 import { deployApi, projectsApi } from "@/services/api";
-import type { WizardState, RepoAnalysis } from "./types";
+import type { WizardState, RepoAnalysis, WizardProject } from "./types";
+import type { ProjectSettings, SavedDeployChoices } from "@/types";
 
 interface StandardDeployParams {
   state: WizardState;
-  project: {
-    id: string;
-    name: string;
-    repository: string;
-    branch: string;
-    connectionId: string;
-    sourceType?: string;
-    template?: string;
-  };
+  project: WizardProject;
   analysis: RepoAnalysis | null;
   repo: string;
   instanceType?: string;
+  /** The wizard's answers, stored on the project so the next run opens on them. */
+  savedChoices?: SavedDeployChoices;
   onStateUpdate: (updater: (prev: WizardState) => WizardState) => void;
   onError: (msg: string) => void;
   onComplete?: () => void;
@@ -50,6 +45,7 @@ export function useStandardDeploy() {
     analysis,
     repo,
     instanceType,
+    savedChoices,
     onStateUpdate,
     onError,
     onComplete,
@@ -61,17 +57,30 @@ export function useStandardDeploy() {
     // reads them from project settings rather than the deploy request, so they
     // survive a redeploy and a rollback and stay editable afterwards. Creating
     // the deployment first risks the worker picking it up before they land.
-    if (state.deployStrategy === "compose" && state.compose.path) {
-      // The backend merges `settings` into the stored ones, so only compose is sent.
-      await projectsApi.update(project.id, {
-        settings: {
-          compose: {
-            path: state.compose.path,
-            entryService: state.compose.entryService,
-            entryPort: state.compose.entryPort,
-          },
-        },
-      });
+    const isCompose = state.deployStrategy === "compose" && Boolean(state.compose.path);
+    // The backend merges `settings` into the stored ones, so only these keys are sent.
+    const settings: ProjectSettings = {
+      ...(savedChoices ? { deploy: savedChoices } : {}),
+      ...(isCompose
+        ? {
+            compose: {
+              path: state.compose.path,
+              entryService: state.compose.entryService,
+              entryPort: state.compose.entryPort,
+            },
+          }
+        : {}),
+    };
+    if (Object.keys(settings).length > 0) {
+      try {
+        await projectsApi.update(project.id, { settings });
+      } catch (err) {
+        // The compose block is load-bearing, so a failed write has to stop the
+        // deploy. The remembered wizard answers are a convenience: failing a
+        // deploy over them would be worse than asking the questions again.
+        if (isCompose) throw err;
+        console.warn("[deploy] Could not save the wizard's choices for next time:", err);
+      }
     }
 
     const deployment = await deployApi.createDeployment({

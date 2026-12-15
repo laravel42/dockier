@@ -1,6 +1,24 @@
-import type { MultiServiceHint, Provider } from "@/types";
+import type { InfraState, MultiServiceHint, ProjectSettings, Provider } from "@/types";
 
 export type { Provider };
+
+/**
+ * The project fields the wizard needs. A narrow view of `Project` rather than
+ * the whole thing — but `settings` is in it, because the wizard reopens on the
+ * choices the last deploy saved there (see savedChoices.ts).
+ */
+export interface WizardProject {
+  id: string;
+  name: string;
+  repository: string;
+  branch: string;
+  connectionId: string;
+  sourceType?: string;
+  template?: string;
+  settings?: ProjectSettings;
+  /** Whether a server is currently provisioned — what makes region and plan inert on a redeploy. */
+  infraState?: InfraState;
+}
 
 export interface DetectedService {
   type: string;
@@ -242,7 +260,7 @@ export interface WizardState {
 export interface DeployWizardProps {
   open: boolean;
   onClose: () => void;
-  project: { id: string; name: string; repository: string; branch: string; connectionId: string; sourceType?: string; template?: string };
+  project: WizardProject;
   analysis: RepoAnalysis | null;
   analysisLoading?: boolean;
   analysisError?: string;

@@ -41,6 +41,26 @@ export const projectSettingsSchema = z.object({
     entryService: z.string().max(200).optional(),
     entryPort: z.number().int().min(1).max(65535).optional(),
   }).optional(),
+  /**
+   * What the deploy wizard was set to on the last deploy, so a redeploy opens
+   * on the same answers instead of the defaults.
+   *
+   * Presentation state only: nothing on the server reads it. The pipeline takes
+   * the strategy, build method, region and instance from the deployment row and
+   * the compose choices from `compose` above, so a stale value here costs a
+   * preselection and never a wrong deploy. Validated anyway because it is
+   * client-supplied and ends up in a response.
+   */
+  deploy: z.object({
+    provider: z.string().max(50).optional(),
+    providerId: z.string().max(100).optional(),
+    strategy: z.enum(["vps", "static", "compose"]).optional(),
+    environment: z.enum(["staging", "production"]).optional(),
+    region: z.string().max(100).optional(),
+    planTier: z.enum(["value", "balanced", "performance", "standard"]).optional(),
+    useRepoDockerfile: z.boolean().optional(),
+    serviceModes: z.record(z.string().max(100), z.enum(["vps", "external"])).optional(),
+  }).optional(),
 }).passthrough();
 
 export const infraStateSchema = z.enum(["none", "live", "torn_down"]);

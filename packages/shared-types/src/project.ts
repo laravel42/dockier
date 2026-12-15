@@ -41,8 +41,48 @@ export interface ProjectSettings {
   healthCheckEnabled?: boolean;
   /** URL to ping after deployment completes. */
   healthCheckUrl?: string;
+  /**
+   * Docker Compose deploy configuration. The pipeline reads the stack's file
+   * and public service from here rather than from the deploy request, so the
+   * choices survive a redeploy and a rollback.
+   */
+  compose?: {
+    path: string;
+    entryService?: string;
+    entryPort?: number;
+  };
+  /** What the deploy wizard was set to on the last deploy. */
+  deploy?: SavedDeployChoices;
   /** Extensible — additional settings added by integrations or plugins. */
   [key: string]: unknown;
+}
+
+/**
+ * The deploy wizard's choices from the last deploy, re-selected on the next
+ * run so a redeploy does not ask the same questions again.
+ *
+ * Written by the wizard, read only by the wizard: the pipeline takes these
+ * values from the deployment row (strategy, build method, region, instance)
+ * and from `settings.compose`, never from here. So a stale or dropped field
+ * costs a preselection, never a wrong deploy.
+ *
+ * `planTier` rather than an instance type or the plan's index: the index
+ * shifts when the plan list is filtered (WordPress staging drops the smallest)
+ * and the instance differs per environment, while the tier is what the user
+ * actually picked. `serviceModes` holds only the services the user overrode —
+ * the rest stay detected, so a repo that changed its env vars gets the new
+ * answer instead of a pinned old one.
+ */
+export interface SavedDeployChoices {
+  /** Provider slug (`aws` / `gcp`), kept so a stored region can be validated against it. */
+  provider?: string;
+  providerId?: string;
+  strategy?: "vps" | "static" | "compose";
+  environment?: "staging" | "production";
+  region?: string;
+  planTier?: "value" | "balanced" | "performance" | "standard";
+  useRepoDockerfile?: boolean;
+  serviceModes?: Record<string, "vps" | "external">;
 }
 
 export interface Workspace {
