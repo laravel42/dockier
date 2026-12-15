@@ -273,21 +273,6 @@ export default function DeploymentsSection({ project, canManage, onProjectUpdate
         )}
       </SettingsCard>
 
-      {/* Keys */}
-      <SettingsCard padded>
-        <div className="mb-3">
-          <p className="text-sm font-semibold text-text">Keys</p>
-          <p className="text-xs text-text-muted mt-0.5">Your project's public SSH keys.</p>
-        </div>
-
-        <div>
-          <span className="mb-1 block text-xs font-medium text-text-muted">Site public key</span>
-          <p className="text-xs text-text-muted mb-2">
-            Typically, this key will automatically be added to GitHub, GitLab. However, if you need to add it to a source control service manually, you may copy it from here.
-          </p>
-          <CopyableField value={`ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... dockier@${project.name}`} />
-        </div>
-      </SettingsCard>
     </div>
   );
 }
