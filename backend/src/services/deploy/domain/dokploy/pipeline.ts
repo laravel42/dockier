@@ -40,6 +40,7 @@ import { stageVerifyDeploy } from "./stages/verify-deploy.js";
 import { createAdvisoryCollector, renderAdvisories } from "./advisories.js";
 import { stageRunPostDeploy, stageRestoreProcesses } from "./stages/run-post-deploy.js";
 import { revealEnv } from "../../../projects/domain/env.js";
+import { parseEnvContent } from "../../../../shared/env/parse-env.js";
 
 // Real builds (dependency install + framework build + image build) commonly
 // run 8-12 minutes, on top of first-time server provisioning (~3-5 min). Keep
@@ -457,13 +458,10 @@ async function loadProjectEnvVars(tenantId: string, projectId: string): Promise<
     const result = await revealEnv({ tenantId, projectId });
     if (!result.exists || !result.content) return [];
 
-    return result.content
-      .split("\n")
-      .filter((line: string) => line.includes("=") && !line.startsWith("#"))
-      .map((line: string) => {
-        const eqIdx = line.indexOf("=");
-        return { name: line.slice(0, eqIdx), value: line.slice(eqIdx + 1) };
-      });
+    // Canonical parser, not a split on "=" — see the note on the compose
+    // pipeline's copy: a quoted value used to reach the container with its
+    // quotes, and a multi-line one (PEM key) as its first line plus junk vars.
+    return parseEnvContent(result.content);
   } catch {
     return [];
   }

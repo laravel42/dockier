@@ -350,6 +350,20 @@ describe("Dokploy pipeline (end-to-end, real stages)", () => {
     expect(envCall?.env).toContain("RAILPACK_SKIP_MIGRATIONS=true");
   });
 
+  it("strips the quotes off a quoted project env value", async () => {
+    // A `.env` written as KEY="https://x" is a quoted value, not a value
+    // containing quotes. The pipeline used to split on "=" and keep them, so
+    // the container received `"https://x"` and crashed on `new URL()`.
+    revealEnv.mockResolvedValueOnce({ exists: true, content: 'SITE_URL="https://dev.example.app"' });
+
+    await executeDokployPipeline(input({}));
+
+    const envCalls = clientMethods.saveEnvironment.mock.calls as unknown as Array<[{ env: string }]>;
+    const env = envCalls.at(-1)?.[0]?.env ?? "";
+    expect(env).toContain("SITE_URL=https://dev.example.app");
+    expect(env).not.toContain('"https://dev.example.app"');
+  });
+
   it("does not inject PHP defaults for non-PHP apps", async () => {
     await executeDokployPipeline(input({ primaryLanguage: "typescript" }));
 

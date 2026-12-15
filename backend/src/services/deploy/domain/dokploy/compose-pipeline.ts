@@ -39,6 +39,7 @@ import { dbClient } from "../../../../shared/database/client.js";
 import { logTimestamp as ts } from "../../../../shared/utils/time.js";
 import { getErrDetail } from "../../../../shared/utils/error-message.js";
 import { revealEnv } from "../../../projects/domain/env.js";
+import { parseEnvContent } from "../../../../shared/env/parse-env.js";
 
 import { stageEnsureProject } from "./stages/ensure-project.js";
 import { stageSyncGit } from "./stages/sync-git.js";
@@ -301,13 +302,12 @@ async function loadProjectEnvVars(
     const result = await revealEnv({ tenantId, projectId });
     if (!result.exists || !result.content) return [];
 
-    return result.content
-      .split("\n")
-      .filter((line: string) => line.includes("=") && !line.startsWith("#"))
-      .map((line: string) => {
-        const eqIdx = line.indexOf("=");
-        return { name: line.slice(0, eqIdx), value: line.slice(eqIdx + 1) };
-      });
+    // Must be the canonical parser, not a split on "=": a stored
+    // `URL="https://x"` reached the container WITH its quotes, because
+    // formatDokployEnvLine then wraps it in single quotes and dotenv returns
+    // the double-quoted string verbatim. The app crash-looped on `new URL()`,
+    // Traefik dropped its router and the domain served a plain 404.
+    return parseEnvContent(result.content);
   } catch {
     return [];
   }
