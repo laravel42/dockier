@@ -267,7 +267,7 @@ The primary deploy path (`DEPLOY_PROVIDER=dokploy`) delegates build and deployme
 2. The worker calls `executeDokployPipeline()` which coordinates five stages:
    - **Ensure Project** — Maps the Dockier tenant to a Dokploy Project (idempotent via upsert).
    - **Sync Git Credentials** — Prepares git provider config (GitHub/GitLab/custom SSH) for Dokploy.
-   - **Provision Server** — Ensures a remote server is registered and healthy in Dokploy.
+   - **Provision Server** — Ensures a remote server is registered and healthy in Dokploy. A freshly provisioned VM gets **three** sets of keys in `/root/.ssh/authorized_keys`: Dokploy's (`DOKPLOY_SSH_KEY_ID`, so it can run its own setup), Dockier's per-project command-exec key, and the organization's own keys from Settings → SSH Keys (`listSshKeys`). That third set is why `ssh_keys` exists: before it, the table, the UI and `/deploy/ssh-keys` all worked while nothing on this pipeline read them, so a customer could not SSH into the VM billing on their own cloud account. Reading them is best effort and must stay that way — a database failure there logs and provisions without them, because the instance is still reachable through the provider's console. They are installed at **provisioning time only**, so a key added or deleted later needs a re-provision; say so rather than implying the list is live.
    - **Configure Application** — Creates/configures the Dokploy Application (build type, env vars, git source).
    - **Deploy with Retry** — Triggers the deploy, polls until done/error. On failure, invokes Dokploy's built-in AI to diagnose and fix issues, then retries (up to 3 attempts).
 

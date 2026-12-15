@@ -23,9 +23,38 @@ import { provisionEc2Instance, ec2InstanceIsAlive } from "../provisioning/aws-ec
 import { provisionGceInstance, gceInstanceIsAlive } from "../provisioning/gcp-gce.js";
 import { waitForSsh } from "../provisioning/wait-for-ssh.js";
 import { generateDockierSshKey } from "../provisioning/ssh-keygen.js";
+import { listSshKeys } from "../../ssh-keys.js";
 import { sleep } from "../../../../../shared/utils/time.js";
 import { getErrMsg } from "../../../../../shared/utils/error-message.js";
 import type { ServerValidation } from "../types.js";
+
+/**
+ * The organization's own public keys (Settings → SSH Keys), for root on a fresh VM.
+ * Grants nothing the customer lacks: the instance is created with their cloud
+ * credentials, so their provider console already gets them in. Best effort by
+ * design — a failure logs and provisions without them. Installed at provisioning
+ * time only, so a key added or deleted later needs a re-provision.
+ */
+async function tenantPublicKeys(
+  tenantId: string | undefined,
+  log: (line: string) => Promise<void>,
+): Promise<string[]> {
+  if (!tenantId) return [];
+  try {
+    const keys = await listSshKeys(tenantId);
+    if (keys.length === 0) return [];
+    await log(`[stage:provision-server] Installing ${keys.length} organization SSH key(s) for root access`);
+    // One line each: a public key is single-line by definition, and these reach
+    // GCE's `ssh-keys` metadata, where a stray newline would be another entry.
+    // shortcut: capped at 10 because EC2 rejects user-data over 16 KB and an RSA-4096 key is ~740 bytes; lift it by writing the keys from a fetched file instead.
+    return keys.slice(0, 10).map((key) => key.publicKey.trim().split("\n")[0]);
+  } catch (err) {
+    await log(
+      `[stage:provision-server] Could not read the organization's SSH keys (${getErrMsg(err)}); provisioning without them`,
+    );
+    return [];
+  }
+}
 
 export interface ProvisionServerResult {
   dokployServerId: string;
@@ -197,7 +226,7 @@ async function provisionAwsServer(params: {
       credentials: toAwsCredentials(credential, region),
       instanceType,
       sshPublicKey,
-      extraPublicKeys: [dockierKey.publicKeyOpenssh],
+      extraPublicKeys: [dockierKey.publicKeyOpenssh, ...(await tenantPublicKeys(tenantId, log))],
       keyPairName: `dockier-${projectId.slice(0, 8)}`,
       instanceName: `dockier-${projectId.slice(0, 8)}`,
       tags: attributionTags(projectId, tenantId),
@@ -272,7 +301,7 @@ async function provisionGcpServer(params: {
       region,
       machineType: instanceType,
       sshPublicKey,
-      extraPublicKeys: [dockierKey.publicKeyOpenssh],
+      extraPublicKeys: [dockierKey.publicKeyOpenssh, ...(await tenantPublicKeys(tenantId, log))],
       instanceName: `dockier-${projectId.slice(0, 8)}`,
       labels: attributionTags(projectId, tenantId),
       log: (line) => log(`[stage:provision-server] ${line}`),
