@@ -1,22 +1,8 @@
 # Deploy API
 
-## Endpoints
-
-- `POST /deploy/providers`
-- `GET /deploy/providers`
-- `PUT /deploy/providers/:providerId`
-- `DELETE /deploy/providers/:providerId`
-- `GET /deploy/providers/:providerId/credentials`
-- `GET /deploy/ssh-keys`
-- `POST /deploy/ssh-keys`
-- `DELETE /deploy/ssh-keys/:keyId`
-- `POST /deploy/deployments`
-- `GET /deploy/deployments`
-- `GET /deploy/deployments/:deploymentId`
-- `PUT /deploy/deployments/:deploymentId`
-- `POST /deploy/deployments/:deploymentId/destroy`
-- `POST /deploy/tofu/generate`
-- `POST /deploy/webhook/aws-pipeline`
+Every route, with its parameters, request and response shapes, and the permissions it needs,
+is in the **API reference** tab — generated from the route schemas, so it cannot drift.
+This page carries only what those schemas cannot express.
 
 ## Notes
 
@@ -39,10 +25,16 @@ file and public service survives a redeploy and a rollback and can be changed wi
 A compose deploy with no such setting fails with an actionable message rather than guessing
 `./docker-compose.yml`. See `AGENTS.md` → *Docker Compose deploys*.
 
-### Other
+### Long-running routes
 
-- `POST /deploy/tofu/generate` now uses restored domain planning logic for:
-  - runtime/build/start command inference
-  - normalized app naming and provider region defaults
-  - provider-aware resource estimation (AWS/GCP + managed services)
-- Runtime execution remains Fastify-native; Encore runtime wiring is not used.
+`POST /deploy/deployments` returns as soon as the row is written and the job is queued — the
+pipeline runs in the background and its progress arrives in the deployment's `logs` and `status`.
+The project teardown route is the opposite: it runs **synchronously** for minutes, and nothing in
+the app imposes a handler deadline. A client timeout there means "still running", never "failed";
+treating it as a failure invites a retry against resources that were already deleted.
+
+### Region and machine size
+
+Both are honoured when infrastructure is **provisioned**, and ignored on a redeploy that reuses an
+existing server or bucket — the pipeline never compares them against what is already running. The
+deploy wizard locks the fields while a project's `infra_state` is `live` for that reason.

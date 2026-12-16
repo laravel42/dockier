@@ -1,13 +1,11 @@
 # Notifications API
-## Endpoints
-- `POST /notifications/channels`
-- `GET /notifications/channels`
-- `PUT /notifications/channels/:channelId/toggle`
-- `DELETE /notifications/channels/:channelId`
-- `GET /notifications`
-- `PUT /notifications/:notificationId/read`
-- `PUT /notifications/mark-all-read`
+
+Every route, with its parameters, request and response shapes, and the permissions it needs,
+is in the **API reference** tab — generated from the route schemas, so it cannot drift.
+This page carries only what those schemas cannot express.
+
 ## Notes
+
 - Notifications are produced only by domain events (deploys, scans); there is no endpoint to send free text.
 - In-app notifications are persisted in `notifications`, per tenant (read state is shared by its members).
 - Slack/webhook delivery runs best-effort per configured channel; only a 2xx response counts as delivered.

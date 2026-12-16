@@ -1,40 +1,90 @@
 # Auth API
 
-## Endpoints
+Every route, with its parameters, request and response shapes, and the permissions it needs,
+is in the **API reference** tab — generated from the route schemas, so it cannot drift.
+This page carries only what those schemas cannot express.
 
-- `POST /auth/register/start`
-- `POST /auth/passwordless/start`
-- `POST /auth/passwordless/verify`
-- `POST /auth/2fa/setup`
-- `POST /auth/2fa/enable`
-- `POST /auth/2fa/verify`
-- `POST /auth/2fa/disable`
-- `POST /auth/2fa/recovery-codes`
-- `GET /auth/me`
-- `GET /auth/memberships`
-- `POST /auth/tenants`
-- `POST /auth/tenants/:tenantId/switch`
-- `POST /auth/tenants/:tenantId/transfer-ownership`
+## Who owns what
 
-## Auth model
-- Members are added, re-roled and removed through the users API (`/users`), which enforces role hierarchy and owner protection. Removing a member deletes their account only when they belong to no other organization.
+Identity and the session are deliberately split:
 
-- Registration is passwordless: call `POST /auth/register/start`, then verify OTP via `POST /auth/passwordless/verify` with `type=signup`.
-- Supabase Auth handles passwordless email OTP/magic-link verification.
-- Dockier issues a tenant-scoped API JWT after OTP verification. For an account with 2FA enabled, `POST /auth/passwordless/verify` returns `{ twoFactorRequired: true, challengeToken }` instead (valid 5 minutes); `POST /auth/2fa/verify` with that token and an authenticator code or a one-time recovery code issues the session. Enabling 2FA returns 10 recovery codes once; only their hashes are stored. Disabling 2FA and replacing the recovery codes both require a current authenticator or recovery code. An authenticator code is accepted once (its 30 s time step must be later than the last one used).
-- Tenant role is app-managed in `organization_memberships` (`admin` or `member`).
-- New self-registered users default to `member` role unless explicitly provisioned as `admin` (for example via admin seeding).
-- Authorization does not rely on mutable `user_metadata`.
+| Owned by **Neon Auth** (Managed Better Auth) | Owned by **this API** |
+|---|---|
+| The credential, and the account directory in `neon_auth."user"` | `public.users`, which stays authoritative for the product |
+| Sending and verifying the one-time email code | The tenant session token every route checks |
+| A 15-minute EdDSA JWT with no custom claims | Organizations, memberships, custom roles and 30+ permissions |
+| | TOTP two-factor, which Managed Better Auth does not offer |
 
-## Supabase Auth settings
+Neon proves who the person is. Everything a request is authorized against is ours.
 
-- Enable **Email provider** with OTP/magic-link in Supabase Auth.
-- Keep **Enable email signups** turned on, or `POST /auth/register/start` will return a 403.
-- Magic links always redirect to the Supabase **Site URL**: the API takes no `redirectTo`, so a link cannot be pointed at another host. Set the Site URL to the frontend.
-- `POST /auth/passwordless/verify` is rate-limited per IP and per email (10 attempts per 15 minutes per email, per backend instance).
+## Signing in
 
-## Typing conventions
+1. The SPA asks Neon Auth to email a code (`signIn.emailOtp` through `@neon/auth`).
+2. The user enters it; Neon verifies it and returns its own short-lived JWT.
+3. The SPA posts that token to **`POST /auth/neon/exchange`**, which verifies it against Neon's
+   JWKS and returns this API's tenant-scoped session — a 7-day JWT carrying `userId`, `email` and
+   `tenantId`.
+4. With 2FA enabled the exchange returns `{ twoFactorRequired: true, challengeToken }` instead
+   (valid 5 minutes), and `POST /auth/2fa/verify` with that token plus an authenticator or recovery
+   code issues the session.
 
-- Input validation uses Zod route schemas.
-- Response contracts are explicitly declared per status code.
-- Authenticated routes use a typed JWT context (`request.auth`).
+`GET /auth/neon/config` tells the sign-in page whether to offer this path and which auth base URL
+to use, so a deployment does not carry that value twice.
+
+<Note>
+  The code is **not** sent by this API. `services/auth/domain/email-otp.ts` and its Resend
+  integration still exist and `POST /auth/passwordless/start` / `verify` are still registered, but
+  the sign-in UI does not use them — that is the legacy path from before Neon Auth, kept until it is
+  retired. Earlier versions of this page described Supabase Auth, which is gone entirely.
+</Note>
+
+A code sign-in **auto-registers an unknown address** at Neon: the emailOTP plugin does not disable
+sign-up, so the sign-in screen can create Neon accounts. That is no worse than a public register
+page, and it is what lets an admin-created user get in — see below.
+
+## Linking an identity to an account
+
+`provisionFromNeonIdentity` resolves the account by `users.auth_subject`, the only identifier Neon
+controls. On a first sign-in that column is NULL, so the only route to an existing account is its
+email address — and **linking by email requires `emailVerified`**. Without that gate, registering
+someone's address at Neon would hand over the Dockier account behind it.
+
+- Signing in with the email code sets `emailVerified`, which is why that is the only path offered.
+- Creating a *new* account from an unverified address is allowed: there is nothing to take over.
+- A second Neon subject for an already-linked email is refused outright, and the link is written
+  conditionally on the column still being NULL, so two concurrent first sign-ins cannot both win.
+
+Never adopt Neon's id as `users.id`: four tables reference it. The Neon `sub` lives alongside it in
+`auth_subject`.
+
+## Two-factor
+
+Ours, and the only second factor in the system — Managed Better Auth has no MFA. It gates the
+**tenant token**, not the Neon session, and it is one branch at the single place a session is
+minted, so both the Neon path and the legacy email-code path pass through it.
+
+- Enabling 2FA returns 10 recovery codes once; only their hashes are stored.
+- Disabling it, and replacing the recovery codes, each require a current authenticator or recovery code.
+- An authenticator code is accepted once: its 30-second time step must be later than the last used.
+
+Consequence worth knowing: after the first factor the user already holds a valid Neon session, so
+the gate protects only what this API issues. That is fine while nothing else trusts the Neon JWT —
+the SPA uses it once against the exchange and discards it.
+
+## Membership and roles
+
+- Members are added, re-roled and removed through the users API, which enforces role hierarchy and
+  owner protection. Removing a member deletes their account only when they belong to no other
+  organization.
+- An admin-created user exists in `public.users` with a membership and **no credential anywhere**.
+  They sign in with a code like anyone else; the first one creates their Neon account, already
+  verified, and links it. No invite link or temporary secret is involved — control of the mailbox is
+  what authenticates.
+- A role is a per-organization set of `resource:action` permissions, not one of two fixed names.
+  The keys a route checks appear on it as `x-required-permissions`.
+- Authority is resolved from the database per request, never from token claims — which is why a role
+  change takes effect without re-issuing anyone's token, and why the resolved decision is cached for
+  only 30 seconds.
+- Signing in with **no** membership does not fail: a new organization is created and the user becomes
+  its owner, named `<their name>'s workspace`. Worth knowing before reading a report of "my projects
+  disappeared" — the account is fine, it is looking at a brand-new organization.

@@ -1,29 +1,8 @@
 # Git Integration API
 
-## Endpoints
-
-- `POST /git/connections`
-- `GET /git/connections`
-- `DELETE /git/connections/:connectionId`
-- `PUT /git/connections/:connectionId`
-- `GET /git/connections/:connectionId/repos`
-- `GET /git/connections/:connectionId/repo-branches`
-- `POST /git/connections/:connectionId/issues`
-- `GET /git/connections/:connectionId/recent-commits`
-- `GET /git/connections/:connectionId/file-content`
-- `GET /git/connections/:connectionId/repo-members`
-- `GET /git/connections/:connectionId/repo-stats`
-- `GET /git/connections/:connectionId/stack-analysis`
-- `GET /git/repo-badges`
-- `POST /git/repo-badges/batch`
-- `POST /git/repo-favicons/batch`
-- `GET /git/connections/:connectionId/repo-analyze`
-- `POST /git/analyze-sensitive-data`
-- `POST /git/connections/:connectionId/create-mr`
-- `POST /git/ai/summarize-finding`
-- `DELETE /git/stats-cache`
-- `DELETE /git/stack-cache`
-- `DELETE /git/analysis-cache`
+Every route, with its parameters, request and response shapes, and the permissions it needs,
+is in the **API reference** tab — generated from the route schemas, so it cannot drift.
+This page carries only what those schemas cannot express.
 
 ## `GET /git/repo-badges`
 
@@ -72,11 +51,9 @@ favicon is invalidated on every successful deploy and has no other producer).
 
 ## Notes
 
-- Core provider connectivity endpoints are migrated.
-- Restored domain logic now powers:
-  - provider adapters for repo/branch/tree/file operations
-  - repo analysis heuristics (tech stack, deploy options, service detection)
-  - stack cache generation from repository tree structure
-  - sensitive schema analysis (`POST /analyze-sensitive-data`)
-  - tech badge resolution for list/detail UI (`GET /repo-badges`)
-- AI-heavy remediation endpoints (`create-mr`, AI summarize/fix) are still best-effort placeholders.
+- Provider credentials (a PAT, or a GitHub/GitLab app installation) are stored encrypted and are
+  never returned by any route.
+- Every request to a provider goes through one guarded fetch: the URL is pinned to the provider's
+  own host, so a connection pointing at an internal address cannot be used to reach it.
+- A provider failure is returned as an error, not as an empty result, so a rate limit or an outage
+  is never rendered as "this repository has no commits".

@@ -1,23 +1,65 @@
-# Dockier Fastify API Docs
+# Dockier API
 
-This Mintlify site documents the migration from Encore to Fastify microservices with Supabase storage and OpenAPI-first contracts.
+Documentation for the HTTP API behind the Dockier dashboard: a Fastify gateway over typed route
+modules, one per domain, serving a React SPA.
 
-## Live documentation endpoints
+<Card title="API reference" icon="code" href="/api/overview">
+  Every route, with its parameters, request and response shapes, status codes and required
+  permissions — generated from the route schemas.
+</Card>
 
-Development only — a backend running with `NODE_ENV=production` serves neither of these.
+## Where things are
 
-- Swagger UI (runtime): `http://localhost:4000/docs`
-- OpenAPI JSON (runtime): `http://localhost:4000/docs/json`
+- **[API overview](/api/overview)** — authentication, request conventions, and the two behaviours
+  the schemas cannot express (the 1000-row list cap, and the routes that run for minutes with no
+  deadline).
+- **API reference tab** — the generated endpoint pages, grouped by service.
+- **Operations** — running the thing: Railway, Cloudflare, Dokploy, SonarQube, database migrations.
 
-## Scope in this pass
+## Reading the contract
 
-- Fully migrated Fastify services:
-  - `auth`
-  - `users`
-  - `projects`
-  - `roles`
-  - `deploy`
-  - `notifications`
-  - `integrations`
-  - `code-analysis`
-  - `git-integration`
+The OpenAPI document is generated in process from the Zod schemas every route declares and
+committed at `docs/api/openapi.json`:
+
+```bash
+pnpm openapi:emit
+```
+
+A test fails when that file no longer matches the code, so a change to any request or response
+shape is visible in review. A backend running with `NODE_ENV=production` serves neither `/docs` nor
+`/docs/json` — the full route map of a multi-tenant API is not something to publish — so the
+committed document is the way to read it outside development.
+
+| Environment | Where to read it |
+|---|---|
+| Any | `docs/api/openapi.json`, and the API reference tab here |
+| Development | Swagger UI at `http://localhost:4000/docs`, JSON at `/docs/json` |
+| Production | Neither route is registered |
+
+This site runs locally with `pnpm docs:dev` on `http://localhost:3000`, and
+`docs/api/openapi.json` imports into Postman, Insomnia, Bruno or Scalar as a
+plain OpenAPI 3 document.
+
+## Trying an endpoint
+
+The **Try it** button on every endpoint page sends a real request, and almost
+every route needs a tenant session token. The quickest way to get one is to sign
+in to the app and copy it from the browser console:
+
+```js
+localStorage.getItem("token")        // → Authorization: Bearer <token>
+localStorage.getItem("workspaceId")  // → optional: X-Workspace-Id
+```
+
+The token is this API's own, valid for 7 days, and it names the organization the
+request acts on — see [Auth](/api/auth) for where it comes from. `X-Workspace-Id`
+only matters for the project list and create routes; without it they fall back to
+the organization's default workspace. An endpoint whose authorization section is
+empty needs no token.
+
+<Warning>
+  A token copied from a signed-in session is a real credential with that user's
+  permissions, and "Try it" is a real request. Point it at a local backend, not a
+  deployed one, for anything that writes — a deploy, a teardown or a scan starts
+  for real.
+</Warning>

@@ -1,14 +1,22 @@
 # Projects API
 
-## Endpoints
-
-- `POST /projects`
-- `GET /projects/:projectId`
-- `GET /projects`
-- `PUT /projects/:projectId`
-- `DELETE /projects/:projectId`
+Every route, with its parameters, request and response shapes, and the permissions it needs,
+is in the **API reference** tab — generated from the route schemas, so it cannot drift.
+This page carries only what those schemas cannot express.
 
 ## Config conventions
 
 - `config` is stored as JSON and validated with strict schema limits.
 - Post-deploy commands are capped and validated for command length and timeout.
+
+## Workspaces
+
+A project belongs to one workspace, and `workspace_id` lives on `projects` and nowhere else —
+every other project-scoped table inherits it through `project_id`. A workspace is **not** a
+permission boundary: every member of the organization sees every workspace, so routes with a
+`:projectId` authorize by organization alone and a deep link to a project in another workspace
+still resolves.
+
+The active workspace travels in the `X-Workspace-Id` header, not in the token. A header naming
+another organization's workspace is a `403`, never a silent fallback; a missing header falls back
+to the organization's default workspace, which is what `curl` gets.

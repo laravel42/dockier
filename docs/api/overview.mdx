@@ -1,31 +1,102 @@
 # API Overview
 
-All Fastify endpoints are strongly typed using Zod schemas and published via OpenAPI.
+The HTTP API behind the Dockier dashboard. Every route declares its request and response shapes
+as Zod schemas, and the **API reference** tab is generated from them — so it lists every route,
+parameter, body, status code and required permission, and it cannot describe something the code
+does not do.
+
+<Note>
+  This is an internal API. Every consumer ships with the product (the SPA), which is why the
+  surface is administrative — provisioning, credentials, teardown — rather than a product API.
+  There are no API keys and no versioned contract.
+</Note>
+
+## Reading and regenerating the document
+
+The document is generated in process by `@fastify/swagger` and committed at
+`docs/api/openapi.json`:
+
+```bash
+pnpm openapi:emit
+```
+
+A test fails when the committed file no longer matches the code, so a change to any response shape
+shows up as a diff in review. A **production** backend serves neither `/docs` nor `/docs/json` —
+the full route map of a multi-tenant API is not something to publish — so the committed file is the
+way to read the contract outside development. With `NODE_ENV` unset or `development`, Swagger UI is
+at `/docs`.
+
+## Authentication
+
+Identity and session are split. **Neon Auth** (Managed Better Auth) owns the credential and emails
+the one-time sign-in code; posting the Neon token it returns to `POST /auth/neon/exchange` yields
+**this API's** tenant-scoped JWT, valid for 7 days and sent as `Authorization: Bearer <token>`.
+With 2FA enabled the exchange returns `{ twoFactorRequired: true, challengeToken }` instead, and
+`POST /auth/2fa/verify` issues the session. See [Auth](/api/auth) for the whole flow and the
+account-linking rule.
+
+The token names the organization a request acts on; it carries no permissions. Those are resolved
+per request from the caller's role, which is why each operation also lists
+`x-required-permissions` — the `resource:action` keys the route checks. An operation whose
+`security` is an empty array is deliberately unauthenticated; the reference marks those, and a test
+keeps that list honest.
+
+## Request conventions
+
+| Header | Meaning |
+|---|---|
+| `Authorization: Bearer <token>` | The session token above. Required unless the operation says otherwise. |
+| `X-Workspace-Id` | The active workspace for project-scoped routes. A workspace of another organization is a `403`; absent, the organization's default workspace applies. |
+| `x-request-id` | Echoed back, and carried into background job logs as a correlation id. Generated when absent. |
+
+Errors are Fastify's shape: `{ statusCode, error, message }`. A few `400`s add a machine-readable
+`code` so a client can react to a specific refusal rather than matching the prose.
+
+## Two things the schemas cannot tell you
+
+**List responses are capped at 1000 rows** by PostgREST, the layer the database is reached through.
+A list that comes back at exactly that size is probably truncated, not complete.
+
+**Some routes run for minutes with no deadline.** `requestTimeout` bounds how long a client has to
+send a request, not how long a handler may run, and nothing here imposes a handler deadline. Project
+teardown and a few synchronous deploy steps take minutes, so a client timeout on those means
+"still running" — never "failed".
 
 ## Services
 
-- `auth`: Supabase passwordless identity, tenant membership, and RBAC token issuance
-- `users`: user lifecycle and profile data
-- `projects`: project lifecycle and configuration
-- `roles`: role and permission management
-- `deploy`: provider credentials, deployments, IaC generation, webhooks
-- `notifications`: channels, send flow, and in-app inbox
-- `integrations`: PM provider lookup + issue creation
-- `code-analysis`: scans, findings, custom rules, rule overrides
-- `git-integration`: git connections, repo metadata, analysis, AI helper endpoints
+Each service is one tag in the reference:
 
-## Tenant security model
+| Tag | What it covers |
+|---|---|
+| `platform` | Liveness and readiness probes |
+| `auth` | Passwordless sign-in, sessions, memberships, 2FA |
+| `users` | User profiles and organization membership |
+| `projects` | Projects, workspaces, environment variables, tags |
+| `roles` | Role definitions and permission sets |
+| `deploy` | Cloud providers, deployments, SSH keys, the deploy hook |
+| `domains` | Custom domains and their certificates |
+| `network` | Basic Auth credentials and redirect rules on a deployed site |
+| `commands` | Saved commands run on a project's server |
+| `processes` | Long-running processes on a project's server |
+| `observe` | Logs, heartbeats and activity for a deployed project |
+| `notifications` | Channels and in-app notifications |
+| `integrations` | Project-management integrations (Jira, Linear, …) |
+| `code-analysis` | Security scans, findings, rule management |
+| `git-integration` | Git connections and repository intelligence |
 
-- Tenants are represented by `organizations`.
-- Access is bound through `organization_memberships` with fixed roles: `admin`, `member`.
-- API requests use a tenant-scoped JWT; write operations for tenant resources require `admin`.
-- RLS policies enforce tenant boundaries for `organizations`, `organization_memberships`, `users`, and `projects`.
+## Tenancy
 
-## OpenAPI integration
+Tenants are `organizations`, and membership is a row in `organization_memberships` carrying a role.
+Roles are per organization and custom: the seeded Admin and Member templates are a starting point,
+not a fixed set, and authority comes from the 30-plus `resource:action` permissions a role holds.
+Owner-only capabilities are enforced separately and no role can hold them.
 
-The OpenAPI document is generated at runtime from route schemas and served in development only:
+Every tenant-scoped query filters on the organization in the token. Row-level security is enabled
+on the tables but carries no policies — the API is the boundary, not the database.
 
-- `GET /docs/json`
-- `GET /docs` (Swagger UI)
+## Storage
 
-Neither route is registered when `NODE_ENV=production`, so the full route map of a multi-tenant API is not public. The document itself is still generated in-process (`app.swagger()`).
+Postgres on **Neon**, reached through a self-hosted PostgREST: the backend talks to it with
+`@supabase/postgrest-js`, the query builder that always sat inside `supabase-js`. The package name
+is the only Supabase left in the system — there is no Supabase project, no Supabase Auth and no
+Supabase-hosted database. Schema lives in `migrations/` at the repo root.

@@ -1,14 +1,14 @@
 # Roles API
 
-## Endpoints
-
-- `POST /roles`
-- `GET /roles`
-- `GET /roles/:roleId`
-- `PUT /roles/:roleId`
-- `DELETE /roles/:roleId`
+Every route, with its parameters, request and response shapes, and the permissions it needs,
+is in the **API reference** tab — generated from the route schemas, so it cannot drift.
+This page carries only what those schemas cannot express.
 
 ## Notes
 
-- Role records are scoped by authenticated `appId`.
-- Permissions are represented as a string array.
+- Roles are per organization, and permissions are a string array of `resource:action` keys.
+  The same keys appear on every route as `x-required-permissions`.
+- A role is deleted outright, and the delete is refused while any membership still holds it.
+- Changing a role's permissions invalidates the permission cache for the whole organization:
+  the cached decision lives for 30 s per `userId:tenantId`, which is fine for a grant and wrong
+  for a revocation, since the permissions a downgrade removes are the ones needed to undo it.
