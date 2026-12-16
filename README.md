@@ -86,7 +86,7 @@ pnpm frontend:dev
 
 - Frontend: http://localhost:5173  
 - Backend: http://localhost:4000  
-- Swagger: http://localhost:4000/docs  
+- Swagger UI: http://localhost:4000/docs — see [API documentation](#api-documentation)  
 
 Seed an admin user (optional):
 
@@ -124,6 +124,64 @@ Production SonarQube runs on its own host: see
 
 ---
 
+## API documentation
+
+Every route declares its request and response shapes as Zod schemas, and the
+OpenAPI document is generated from them — so the reference lists every route,
+parameter, status code and required permission, and cannot describe something
+the code does not do. There are two ways to read it and one way to regenerate it.
+
+### The documentation site (the readable one)
+
+```bash
+pnpm docs:dev     # → http://localhost:3000
+```
+
+Open the **API reference** tab. Endpoints are grouped by service in the sidebar;
+each page shows the authorization it needs, its parameters with their ranges, a
+response example built from the schema, and a `curl` you can copy. URLs look
+like `/api-reference/projects/list-projects`. The **Documentation** tab holds the
+written pages: [`docs/api/overview.mdx`](docs/api/overview.mdx) for
+authentication and request conventions, one page per service for the behaviour
+schemas cannot express, and Operations.
+
+### Swagger UI (the one that is already running)
+
+With the backend up, `http://localhost:4000/docs` serves the same document from
+Fastify itself, with `/docs/json` as the raw spec. **Neither route exists when
+`NODE_ENV=production`** — the full route map of a multi-tenant API is not
+something to publish — so on a deployed instance the committed
+`docs/api/openapi.json` is the way to read it. That file also imports into
+Postman, Insomnia, Bruno or Scalar as a plain OpenAPI 3 document.
+
+### Trying an endpoint
+
+Both UIs send real requests, and almost every route needs a tenant session
+token. The quickest way to get one is to sign in to the SPA and copy it:
+
+```js
+// browser console at http://localhost:5173, signed in
+localStorage.getItem("token")        // → paste as: Authorization: Bearer <token>
+localStorage.getItem("workspaceId")  // → optional: X-Workspace-Id
+```
+
+The token is this product's own, valid for 7 days, and it names the
+organization the request acts on. `X-Workspace-Id` only matters for the project
+list and create routes; without it they fall back to the organization's default
+workspace. Routes marked with an empty `security` need no token at all.
+
+### Regenerating
+
+```bash
+pnpm openapi:emit     # rewrites docs/api/openapi.json from the route schemas
+```
+
+Run it after changing any route schema. A test fails when the committed file no
+longer matches the code, so a change to a response shape shows up as a diff in
+review rather than as a surprise for whoever is consuming it.
+
+---
+
 ## Common commands
 
 ```bash
@@ -141,8 +199,9 @@ pnpm frontend:build
 pnpm frontend:lint:fix     # Includes Tailwind canonical-class fixes
 
 # Docs
-pnpm docs:dev
-pnpm docs:build
+pnpm docs:dev              # Documentation site + API reference on :3000
+pnpm docs:build            # mint validate — parses every .md under docs/
+pnpm openapi:emit          # Regenerate docs/api/openapi.json from the route schemas
 
 # Production deploy
 pnpm publish:prod          # Railway backend + Cloudflare Pages frontend
