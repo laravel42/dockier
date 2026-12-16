@@ -197,7 +197,7 @@ graph TB
 | Fact | Implication |
 |---|---|
 | **One single Dokploy instance for the whole SaaS** | A single point of failure for deployment, and the system's largest concentration of trust: its private SSH key opens every VM of every customer as `root` |
-| **One Dokploy project per organization** | The name is `"<display name> [<org id>]"`: the id is embedded so two organizations sharing a display name can never collide |
+| **One Dokploy project per organization** | The name is the organization `slug` (`UNIQUE` in the database), so two organizations sharing a display name can never collide; adoption also recognises the earlier `"<display name> [<org id>]"` format |
 | **Workspaces do not reach Dokploy** | The mapping is per organization; projects in different workspaces of the same tenant share one Dokploy project |
 | **One Dockier project = one VM** | The dominant cost decision: total isolation, the customer's bill, no compute reuse across projects. The VM is reused across redeployments of the same project |
 | **Future direction** | What is most firmly planned is **packaging Dokploy** the way SonarQube was packaged. One instance per tenant remains undecided |

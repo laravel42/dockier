@@ -197,7 +197,7 @@ graph TB
 | Hecho | Implicación |
 |---|---|
 | **Una sola instancia Dokploy para todo el SaaS** | Punto único de fallo del despliegue, y la mayor concentración de confianza del sistema: su clave SSH privada abre como `root` todas las VMs de todos los clientes |
-| **Un proyecto Dokploy por organización** | El nombre es `"<nombre visible> [<org id>]"`: el id va incrustado para que dos organizaciones homónimas no colisionen |
+| **Un proyecto Dokploy por organización** | El nombre es el `slug` de la organización (`UNIQUE` en base de datos) para que dos organizaciones homónimas no colisionen; la adopción también reconoce el formato anterior `"<nombre visible> [<org id>]"` |
 | **Los workspaces no llegan a Dokploy** | El mapeo es por organización; proyectos de workspaces distintos del mismo tenant comparten proyecto Dokploy |
 | **Un proyecto Dockier = una VM** | La decisión de coste dominante: aislamiento total, factura del cliente, sin reutilización de cómputo entre proyectos. La VM se reutiliza entre redespliegues del mismo proyecto |
 | **Dirección futura** | Lo previsto con más seguridad es **empaquetar Dokploy** como se hizo con SonarQube. Una instancia por tenant sigue sin decidirse |

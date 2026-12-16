@@ -134,10 +134,11 @@ export async function executeDokployPipeline(event: PipelineInput): Promise<void
     if (buildBlock) throw new Error(buildBlock);
 
     // ─── Stage 1: Ensure Dokploy Project ─────────────────────────
-    const orgName = await getOrganizationName(tenantId);
+    const org = await getOrganizationRef(tenantId);
     const { dokployEnvironmentId } = await stageEnsureProject({
       organizationId: tenantId,
-      organizationName: orgName,
+      organizationName: org.name,
+      organizationSlug: org.slug,
       client,
       log,
     });
@@ -443,14 +444,19 @@ export async function executeDokployPipeline(event: PipelineInput): Promise<void
 
 // ─── Helpers ─────────────────────────────────────────────────────
 
-async function getOrganizationName(tenantId: string): Promise<string> {
+/**
+ * Organization name + slug for ensure-project: the slug names the Dokploy
+ * project, the name only rebuilds the legacy name adoption falls back to.
+ */
+async function getOrganizationRef(tenantId: string): Promise<{ name: string; slug: string }> {
   const { data } = await dbClient
     .from("organizations")
-    .select("name")
+    .select("name,slug")
     .eq("id", tenantId)
     .maybeSingle();
 
-  return data?.name || `org-${tenantId.slice(0, 8)}`;
+  const fallback = `org-${tenantId.slice(0, 8)}`;
+  return { name: data?.name || fallback, slug: data?.slug || fallback };
 }
 
 async function loadProjectEnvVars(tenantId: string, projectId: string): Promise<Array<{ name: string; value: string }>> {

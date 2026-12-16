@@ -17,17 +17,15 @@ export interface EnsureProjectResult {
 const DEFAULT_ENVIRONMENT_NAME = "production";
 
 /**
- * Build the Dokploy project name for an organization.
+ * The name format used before the slug rename: "<display name> [<org id>]".
  *
- * The org id is embedded so the name is globally unique per tenant. Adoption
- * (findExistingProjectByName) matches on this exact string, so two Dockier
- * organizations that happen to share a display name (e.g. two "Demo Workspace"
- * tenants) can never collide onto the same Dokploy project.
- *
- * Format: "<display name> [<org id>]" — display name kept first for
- * human readability in the Dokploy UI.
+ * Adoption still looks for it, because a project created under it keeps that
+ * name in Dokploy forever — the API exposes no project rename, and nothing here
+ * renames one. Without this, a tenant whose mapping row is missing would fail
+ * to match its own project and get a duplicate, which is the failure the
+ * embedded id was introduced to prevent.
  */
-export function dokployProjectName(organizationName: string, organizationId: string): string {
+function legacyProjectName(organizationName: string, organizationId: string): string {
   return `${organizationName} [${organizationId}]`;
 }
 
@@ -80,10 +78,11 @@ function pickEnvironmentId(project: DokployProject): string | null {
 export async function stageEnsureProject(params: {
   organizationId: string;
   organizationName: string;
+  organizationSlug: string;
   client: DokployClient;
   log: (line: string) => Promise<void>;
 }): Promise<EnsureProjectResult> {
-  const { organizationId, organizationName, client, log } = params;
+  const { organizationId, organizationName, organizationSlug, client, log } = params;
 
   await log("[stage:ensure-project] Checking for existing project...");
 
@@ -125,9 +124,12 @@ export async function stageEnsureProject(params: {
     await deleteTenantProject(organizationId);
   }
 
-  // The Dokploy project name embeds the org id, so it is unique per tenant and
-  // adoption can never match another organization's project.
-  const projectName = dokployProjectName(organizationName, organizationId);
+  // The project is named after the organization slug: it is UNIQUE across the
+  // database and already carries a per-owner suffix, so it identifies the
+  // tenant on its own and adoption can never match another organization's
+  // project. The display name plus the full org uuid did the same job but was
+  // unreadable in the Dokploy UI, where it wrapped over three lines.
+  const projectName = organizationSlug;
 
   // 2. No local mapping — reconcile with Dokploy before creating.
   //
@@ -137,7 +139,10 @@ export async function stageEnsureProject(params: {
   // would create ANOTHER project with the same name — which is exactly how
   // the duplicate "Demo Workspace" projects accumulated. Adopt the existing
   // Dokploy project instead of blindly creating a new one.
-  const adopted = await findExistingProjectByName(projectName, client);
+  const adopted = await findExistingProjectByName(
+    [projectName, legacyProjectName(organizationName, organizationId)],
+    client,
+  );
   const project = adopted ?? (await createNewProject(projectName, client, log));
 
   if (adopted) {
@@ -221,20 +226,28 @@ function knownEnvironmentIds(project: DokployProject): string[] {
  * Find an existing Dokploy project whose name matches the organization.
  * Returns null if none exists. Used to adopt orphaned projects (created by a
  * prior run that failed before persisting the mapping) instead of duplicating.
+ *
+ * Candidate names are tried in order — current format first, then the legacy
+ * one — so a tenant that has both only ever converges on the current project.
  */
 async function findExistingProjectByName(
-  name: string,
+  names: string[],
   client: DokployClient,
 ): Promise<DokployProject | null> {
   const projects = await client.listProjects();
-  const matches = projects.filter((p) => p.name === name);
-  if (matches.length === 0) return null;
 
-  // If prior bugs already produced duplicates, prefer the OLDEST project so
-  // repeated runs deterministically converge on the same one rather than
-  // ping-ponging between duplicates.
-  matches.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
-  return matches[0];
+  for (const name of names) {
+    const matches = projects.filter((p) => p.name === name);
+    if (matches.length === 0) continue;
+
+    // If prior bugs already produced duplicates, prefer the OLDEST project so
+    // repeated runs deterministically converge on the same one rather than
+    // ping-ponging between duplicates.
+    matches.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+    return matches[0];
+  }
+
+  return null;
 }
 
 /** Create a brand-new Dokploy project for the organization. */

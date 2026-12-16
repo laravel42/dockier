@@ -60,7 +60,7 @@ vi.mock("../../../../../shared/database/client.js", () => ({
       select: vi.fn().mockReturnThis(),
       update: vi.fn().mockReturnValue({ eq: (...a: unknown[]) => dbUpdateEq(...a) }),
       eq: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: { name: "Acme Inc" }, error: null }),
+      maybeSingle: vi.fn().mockResolvedValue({ data: { name: "Acme Inc", slug: "acme-inc-a1b2c3" }, error: null }),
     }),
   },
 }));
@@ -227,9 +227,9 @@ describe("Dokploy pipeline (end-to-end, real stages)", () => {
   it("runs all real stages to success and stores the app URL", async () => {
     await executeDokployPipeline(input());
 
-    // Ensure-project created a Dokploy project + mapping. The name embeds the
-    // org id so it's unique per tenant.
-    expect(clientMethods.createProject).toHaveBeenCalledWith({ name: "Acme Inc [tenant-1]" });
+    // Ensure-project created a Dokploy project + mapping. The name is the org
+    // slug, which is UNIQUE in the database so it's unique per tenant.
+    expect(clientMethods.createProject).toHaveBeenCalledWith({ name: "acme-inc-a1b2c3" });
     expect(createTenantProject).toHaveBeenCalled();
 
     // Configure-app created the application and configured the git source.
@@ -468,7 +468,7 @@ describe("Dokploy pipeline (end-to-end, real stages)", () => {
     // name already exists in Dokploy — an orphan from a prior run that failed
     // before persisting the mapping. The stage must adopt it, not duplicate it.
     clientMethods.listProjects.mockResolvedValueOnce([
-      { projectId: "dpj-orphan", name: "Acme Inc [tenant-1]", createdAt: "2026-01-01T00:00:00Z" },
+      { projectId: "dpj-orphan", name: "acme-inc-a1b2c3", createdAt: "2026-01-01T00:00:00Z" },
     ]);
     clientMethods.getProject.mockResolvedValueOnce({
       projectId: "dpj-orphan",
@@ -482,6 +482,26 @@ describe("Dokploy pipeline (end-to-end, real stages)", () => {
     // ...adopted the orphan and persisted the mapping to it.
     expect(createTenantProject).toHaveBeenCalledWith(
       expect.objectContaining({ dokployProjectId: "dpj-orphan" }),
+    );
+  });
+
+  it("adopts a project created under the legacy \"<name> [<org id>]\" format", async () => {
+    // Dokploy has no project rename, so every project created before the slug
+    // rename keeps the old name. Without this fallback a tenant whose mapping
+    // row went missing would get a second project alongside its live one.
+    clientMethods.listProjects.mockResolvedValueOnce([
+      { projectId: "dpj-legacy", name: "Acme Inc [tenant-1]", createdAt: "2026-01-01T00:00:00Z" },
+    ]);
+    clientMethods.getProject.mockResolvedValueOnce({
+      projectId: "dpj-legacy",
+      environments: [{ environmentId: "env-legacy", name: "production" }],
+    });
+
+    await executeDokployPipeline(input());
+
+    expect(clientMethods.createProject).not.toHaveBeenCalled();
+    expect(createTenantProject).toHaveBeenCalledWith(
+      expect.objectContaining({ dokployProjectId: "dpj-legacy" }),
     );
   });
 

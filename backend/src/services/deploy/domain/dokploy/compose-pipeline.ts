@@ -90,9 +90,11 @@ export async function executeComposePipeline(event: PipelineInput): Promise<void
     await log(`▶ Compose file: ${compose.path}`);
 
     // ─── Stage 1: Ensure Dokploy Project ─────────────────────────
+    const org = await getOrganizationRef(tenantId);
     const { dokployEnvironmentId } = await stageEnsureProject({
       organizationId: tenantId,
-      organizationName: await getOrganizationName(tenantId),
+      organizationName: org.name,
+      organizationSlug: org.slug,
       client,
       log,
     });
@@ -284,14 +286,19 @@ async function loadComposeConfig(projectId?: string): Promise<ComposeDeployConfi
   };
 }
 
-async function getOrganizationName(tenantId: string): Promise<string> {
+/**
+ * Organization name + slug for ensure-project: the slug names the Dokploy
+ * project, the name only rebuilds the legacy name adoption falls back to.
+ */
+async function getOrganizationRef(tenantId: string): Promise<{ name: string; slug: string }> {
   const { data } = await dbClient
     .from("organizations")
-    .select("name")
+    .select("name,slug")
     .eq("id", tenantId)
     .maybeSingle();
 
-  return data?.name || `org-${tenantId.slice(0, 8)}`;
+  const fallback = `org-${tenantId.slice(0, 8)}`;
+  return { name: data?.name || fallback, slug: data?.slug || fallback };
 }
 
 async function loadProjectEnvVars(
