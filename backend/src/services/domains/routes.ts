@@ -1,7 +1,8 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { getAuth } from "../../shared/auth/auth.js";
+import { markGuard } from "../../shared/http/api-security.js";
 import { PERMISSIONS } from "../../shared/permissions/constants.js";
 import { successResponseSchema } from "../../shared/schemas/responses.js";
 import {
@@ -390,7 +391,14 @@ export async function registerDomainsRoutes(app: FastifyInstance) {
       // preHandler. The ORDER matters: tenantRateLimit keys on
       // `request.auth?.tenantId`, so it must run after the permission check
       // has populated auth, or every caller would share one anonymous bucket.
-      preHandler: async (request, reply) => {
+      // Marked because the guards run INSIDE this wrapper, where the OpenAPI
+      // document cannot see them: without it the document reported this route
+      // as unauthenticated, which is worse than saying nothing. See
+      // shared/http/api-security.ts, and the allowlist test that catches the
+      // next wrapper written without a mark.
+      // The parameters are annotated because wrapping the arrow in a call takes
+      // away the contextual typing the route options would have given it.
+      preHandler: markGuard(async (request: FastifyRequest, reply: FastifyReply) => {
         // `requireProjectPermission` returns an array of hooks, so they are
         // run in sequence here.
         for (const hook of requireManage) {
@@ -398,7 +406,7 @@ export async function registerDomainsRoutes(app: FastifyInstance) {
           if (reply.sent) return;
         }
         await resumeRateLimit(request, reply);
-      },
+      }, { scheme: "bearerAuth", requires: [PERMISSIONS.PROJECT_MANAGE] }),
       schema: {
         tags: ["domains"],
         summary: "Retry a stalled or failed domain attachment",

@@ -2,6 +2,7 @@ import fp from "fastify-plugin";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import jwt from "jsonwebtoken";
 import { env } from "../config.js";
+import { markGuard } from "../http/api-security.js";
 import type { ResolvedAuth } from "../permissions/authorization.js";
 
 export type AuthContext = {
@@ -78,7 +79,9 @@ export function verifyAuthToken(token: string): AuthContext | null {
 }
 
 export const authPlugin = fp(async (app) => {
-  app.decorate("requireAuth", async (request: FastifyRequest, reply: FastifyReply) => {
+  // Marked so the OpenAPI document can state that this route needs the bearer
+  // token, instead of each route schema repeating it. See http/api-security.ts.
+  app.decorate("requireAuth", markGuard(async (request: FastifyRequest, reply: FastifyReply) => {
     const header = request.headers.authorization;
     if (!header?.startsWith("Bearer ")) {
       return reply.unauthorized("Missing bearer token");
@@ -90,5 +93,5 @@ export const authPlugin = fp(async (app) => {
       return reply.unauthorized("Invalid or expired token");
     }
     request.auth = auth;
-  });
+  }, { scheme: "bearerAuth" }));
 });

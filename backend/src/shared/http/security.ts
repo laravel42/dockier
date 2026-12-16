@@ -6,6 +6,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { env } from "../config.js";
 import { logger } from "../logger.js";
+import { markGuard } from "./api-security.js";
 
 /**
  * Environments where an unconfigured secret may fall back to allowing the
@@ -99,7 +100,10 @@ export function verifyWebhookSignature(signature: string, payload: string, secre
  * breaking local dev workflows. In production, WEBHOOK_SECRET must be set
  * and requests without a valid signature are rejected with 401.
  */
-export async function requireWebhookSignature(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+export const requireWebhookSignature = markGuard(async function requireWebhookSignature(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
   const secret = env.WEBHOOK_SECRET;
 
   if (!secret) {
@@ -121,5 +125,8 @@ export async function requireWebhookSignature(request: FastifyRequest, reply: Fa
   if (!verifyWebhookSignature(signature, rawBody, secret)) {
     return reply.unauthorized("Invalid webhook signature");
   }
-}
+  // Not the bearer token: this is Dockier's own HMAC scheme, for a caller that
+  // implements it (a CI job). No git provider sends this header — see the
+  // "Push-to-deploy and deploy hook authentication" section of AGENTS.md.
+}, { scheme: "webhookSignature" });
 

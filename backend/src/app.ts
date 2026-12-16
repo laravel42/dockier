@@ -117,7 +117,11 @@ export async function buildApp(service: ServiceName) {
 
   // Liveness: is the process up and serving? Deliberately a static literal —
   // existing platform probes depend on this exact payload.
-  app.get("/healthz", async () => ({ status: "ok", service }));
+  // Tag and summary only, deliberately no response schema: a schema would
+  // serialize the payload and this one is pinned by existing probes.
+  app.get("/healthz", {
+    schema: { tags: ["platform"], summary: "Liveness: the process is up and serving" },
+  }, async () => ({ status: "ok", service }));
 
   // Readiness: is the process able to do useful work? Distinct from /healthz
   // because run-server.ts tolerates a failed queue start by design and serves
@@ -127,7 +131,12 @@ export async function buildApp(service: ServiceName) {
   //
   // Not wired to a platform probe: a readiness check that fails closed would
   // stop traffic to an instance that is still serving HTTP correctly.
-  app.get("/readyz", async (_request, reply) => {
+  app.get("/readyz", {
+    schema: {
+      tags: ["platform"],
+      summary: "Readiness: the queue is running and migrations are applied (503 when degraded)",
+    },
+  }, async (_request, reply) => {
     const queueReady = isQueueReady();
     // A migration that was never applied is the same class of problem as a
     // failed queue start: the process serves HTTP correctly while a feature

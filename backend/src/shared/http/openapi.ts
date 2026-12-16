@@ -10,6 +10,59 @@ import {
   validatorCompiler,
 } from "fastify-type-provider-zod";
 import { env } from "../config.js";
+import { routeSecurityFor } from "./api-security.js";
+
+/**
+ * Document metadata, exported so the emitted file and the live `/docs` cannot
+ * describe themselves differently.
+ *
+ * The version is the API contract's, not the package's: there is no `/v1` and
+ * no deprecation policy, because every consumer of this API ships with it (the
+ * SPA). Treat a change here as a decision, not a release chore.
+ */
+export const API_VERSION = "0.1.0";
+
+export const API_DESCRIPTION = [
+  "The HTTP API behind the Dockier dashboard.",
+  "",
+  "**Internal.** Every route is consumed by this product's own SPA, which is why the",
+  "document describes an administrative surface — provisioning, credentials, teardown —",
+  "rather than a product API. A production backend serves neither `/docs` nor",
+  "`/docs/json`; this file is generated from the code (`pnpm openapi:emit`).",
+  "",
+  "**Authentication.** Neon Auth proves who the person is; this API issues the bearer",
+  "token that scopes a request to one organization. Routes additionally name the",
+  "permissions they need in `x-required-permissions`; a route with an empty `security`",
+  "is deliberately unauthenticated.",
+  "",
+  "**Request conventions.** `X-Workspace-Id` selects the active workspace on",
+  "project-scoped routes and falls back to the organization's default workspace.",
+  "`x-request-id` is echoed and flows into job logs as a correlation id.",
+  "",
+  "**Two things the schemas cannot tell you.** List endpoints are capped at 1000 rows by",
+  "PostgREST, so a response at that size is probably truncated. And several routes run",
+  "for minutes (project teardown, a synchronous deploy step) with no handler deadline,",
+  "so a client timeout means \"still running\", never \"failed\".",
+].join("\n");
+
+/** One per service module. Routes tag themselves; this only adds the descriptions. */
+export const API_TAGS = [
+  { name: "platform", description: "Liveness and readiness probes" },
+  { name: "auth", description: "Passwordless sign-in, sessions, memberships and 2FA" },
+  { name: "users", description: "User profiles and organization membership" },
+  { name: "projects", description: "Projects, workspaces, environment variables and tags" },
+  { name: "roles", description: "Role definitions and permission sets" },
+  { name: "deploy", description: "Cloud providers, deployments, SSH keys and the deploy hook" },
+  { name: "domains", description: "Custom domains and their certificates" },
+  { name: "network", description: "Basic Auth credentials and redirect rules on a deployed site" },
+  { name: "commands", description: "Saved commands run on a project's server" },
+  { name: "processes", description: "Long-running processes on a project's server" },
+  { name: "observe", description: "Logs, heartbeats and activity for a deployed project" },
+  { name: "notifications", description: "Channels and in-app notifications" },
+  { name: "integrations", description: "Project-management integrations (Jira, Linear, ...)" },
+  { name: "code-analysis", description: "Security scans, findings and rule management" },
+  { name: "git-integration", description: "Git connections and repository intelligence" },
+];
 
 /**
  * Static security response headers.
@@ -53,26 +106,59 @@ export async function registerPlatformPlugins(app: FastifyInstance, serviceName:
   });
   await app.register(sensible);
   registerSecurityHeaders(app);
+  // Every route's `security` is derived from the guards actually attached to
+  // it, not declared per route. Added BEFORE swagger is registered so this
+  // onRoute hook runs before the one swagger uses to collect routes — Fastify
+  // runs them in the order they were added, and swagger must see the finished
+  // schema. See http/api-security.ts for why this is derived.
+  app.addHook("onRoute", (route) => {
+    const { security, requires } = routeSecurityFor(route.preHandler);
+    route.schema = {
+      ...route.schema,
+      security,
+      ...(requires.length > 0 ? { "x-required-permissions": requires } : {}),
+    };
+  });
+
   await app.register(swagger, {
     openapi: {
       info: {
         title: `Dockier ${serviceName} API`,
-        version: "0.1.0",
-        description: "Fastify migration target for Dockier services.",
+        version: API_VERSION,
+        description: API_DESCRIPTION,
       },
-      servers: [{ url: "/" }],
-      tags: [
-        { name: "migration", description: "Migration tracking endpoints" },
-        { name: "auth", description: "Passwordless auth, tenant memberships, and RBAC sessions" },
-        { name: "users", description: "User profile management" },
-        { name: "projects", description: "Project CRUD and configuration" },
-        { name: "roles", description: "Role definitions and permission groups" },
-        { name: "deploy", description: "Cloud provider setup and deployment lifecycle" },
-        { name: "notifications", description: "Notification channels and in-app notifications" },
-        { name: "integrations", description: "Project management integrations" },
-        { name: "code-analysis", description: "Security scans, findings, and rule management" },
-        { name: "git-integration", description: "Git provider connections and repository intelligence" },
+      // At least one ABSOLUTE url, or a reference UI cannot build a request
+      // example from the document and shows "A valid request URL is required"
+      // where the example belongs. The relative entry stays last so the
+      // document is still usable from whatever host serves it.
+      servers: [
+        ...(env.API_PUBLIC_URL ? [{ url: env.API_PUBLIC_URL, description: "This deployment" }] : []),
+        { url: `http://localhost:${env.PORT}`, description: "Local development" },
+        { url: "/", description: "Same origin as the document" },
       ],
+      tags: API_TAGS,
+      components: {
+        securitySchemes: {
+          bearerAuth: {
+            type: "http",
+            scheme: "bearer",
+            bearerFormat: "JWT",
+            description:
+              "This product's own tenant-scoped session token, valid for 7 days. Obtained by " +
+              "posting a Neon Auth token to `POST /auth/neon/exchange` — Neon Auth (Managed Better " +
+              "Auth) owns the credential and emails the one-time code; this API owns the session, " +
+              "the organization scope and the permissions. There are no API keys.",
+          },
+          webhookSignature: {
+            type: "apiKey",
+            in: "header",
+            name: "x-webhook-signature",
+            description:
+              "Hex HMAC-SHA256 of the raw request body, keyed with `WEBHOOK_SECRET`. Dockier's own " +
+              "scheme for a caller that implements it (a CI job) — no git provider sends this header.",
+          },
+        },
+      },
     },
     transform: jsonSchemaTransform,
     transformObject: jsonSchemaTransformObject,

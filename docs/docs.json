@@ -15,8 +15,7 @@
           {
             "group": "Getting Started",
             "pages": [
-              "index",
-              "migration-plan"
+              "index"
             ]
           },
           {
@@ -31,10 +30,10 @@
               "api/notifications",
               "api/integrations",
               "api/code-analysis",
-              "api/git-integration",
-              "api/migration-status"
+              "api/git-integration"
             ]
           },
+
           {
             "group": "Operations",
             "pages": [
@@ -46,6 +45,10 @@
             ]
           }
         ]
+      },
+      {
+        "tab": "API reference",
+        "openapi": "api/openapi.json"
       }
     ]
   }

@@ -28,6 +28,7 @@ import fp from "fastify-plugin";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { dbClient } from "../database/client.js";
 import { getAuth } from "../auth/auth.js";
+import { markGuard } from "./api-security.js";
 import type { Json } from "../database/types.js";
 import type { PermissionKey } from "../permissions/constants.js";
 
@@ -86,7 +87,10 @@ declare module "fastify" {
 }
 
 export const projectAccessPlugin = fp(async (app: FastifyInstance) => {
-  app.decorate("requireProjectAccess", async (request: FastifyRequest, reply: FastifyReply) => {
+  // Marked for the OpenAPI document (see api-security.ts). This guard reads the
+  // caller's tenant from `request.auth`, so it only ever runs behind a bearer
+  // check — on its own it would throw rather than authenticate anything.
+  app.decorate("requireProjectAccess", markGuard(async (request: FastifyRequest, reply: FastifyReply) => {
     const params = request.params as Record<string, string> | undefined;
     const projectId = params?.projectId;
 
@@ -123,7 +127,7 @@ export const projectAccessPlugin = fp(async (app: FastifyInstance) => {
       sourceType: data.source_type,
       settings: data.settings,
     };
-  });
+  }, { scheme: "bearerAuth", requires: ["a project in the caller's organization"] }));
 
   /**
    * Combined helper: requirePermission + requireProjectAccess in one call.

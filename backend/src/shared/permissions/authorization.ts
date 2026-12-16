@@ -9,6 +9,7 @@ import fp from "fastify-plugin";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { dbClient } from "../database/client.js";
 import { getAuth } from "../auth/auth.js";
+import { markGuard } from "../http/api-security.js";
 import { ALL_PERMISSIONS, type PermissionKey } from "./constants.js";
 import { getHierarchyLevel } from "./role-templates.js";
 import { MemoryCache } from "../cache/memory-cache.js";
@@ -365,7 +366,9 @@ export const authorizationPlugin = fp(async (app: FastifyInstance) => {
    * Middleware factory: requires the authenticated user to have ALL specified permissions.
    */
   app.decorate("requirePermission", (...permissions: PermissionKey[]) => {
-    return async (request: FastifyRequest, reply: FastifyReply) => {
+    // The permissions travel with the guard so the OpenAPI document can name
+    // them per route (`x-required-permissions`) — see http/api-security.ts.
+    return markGuard(async (request: FastifyRequest, reply: FastifyReply) => {
       // First ensure the user is authenticated
       await app.requireAuth(request, reply);
       if (reply.sent) return;
@@ -382,14 +385,14 @@ export const authorizationPlugin = fp(async (app: FastifyInstance) => {
       if (!hasPermissions(resolved, permissions)) {
         return reply.forbidden("Insufficient permissions");
       }
-    };
+    }, { scheme: "bearerAuth", requires: permissions });
   });
 
   /**
    * Middleware: requires the user to be the Owner of the organization.
    * Used for critical actions: organization.delete, ownership.transfer, billing.manage.
    */
-  app.decorate("requireOwner", async (request: FastifyRequest, reply: FastifyReply) => {
+  app.decorate("requireOwner", markGuard(async (request: FastifyRequest, reply: FastifyReply) => {
     await app.requireAuth(request, reply);
     if (reply.sent) return;
 
@@ -405,5 +408,7 @@ export const authorizationPlugin = fp(async (app: FastifyInstance) => {
     if (!resolved.isOwner) {
       return reply.forbidden("Organization owner access required");
     }
-  });
+    // Not a permission key: no role can hold owner-only capabilities, which is
+    // why it reads as a phrase in the document rather than a `resource:action`.
+  }, { scheme: "bearerAuth", requires: ["organization owner"] }));
 });

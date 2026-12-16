@@ -17,6 +17,7 @@
     "preflight:dokploy": "tsx src/scripts/dokploy-preflight.ts",
     "smoke:sonar": "tsx src/scripts/sonar-smoke.ts",
     "migrations:manifest": "tsx src/scripts/generate-migration-manifest.ts",
+    "openapi:emit": "tsx src/scripts/generate-openapi.ts",
     "start:gateway": "SERVICE_NAME=gateway tsx src/server.ts"
   },
   "dependencies": {
