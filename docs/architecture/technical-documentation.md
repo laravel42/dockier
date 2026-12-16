@@ -46,12 +46,12 @@ Dockier es una plataforma SaaS que une, en un solo panel, cuatro cosas que un eq
 | Backend | Fastify 5.12 + TypeScript estricto, ~566 ficheros `.ts`, 14 módulos de servicio |
 | Superficie HTTP | ~190 rutas, documentadas en OpenAPI en `/docs` |
 | Frontend | React 19 + Vite + Tailwind CSS v4, ~399 ficheros, 12 rutas lazy |
-| Base de datos | Supabase Postgres, 87 migraciones SQL numeradas (`0001`…`0098`) |
+| Base de datos | Neon Postgres 18 (`eu-central-1`) tras un PostgREST autoalojado; esquema en `migrations/` (baseline `0000` + numeradas desde `0001`) |
 | Colas | pg-boss sobre el mismo Postgres, 7 colas con dead-letter |
 | Motores de scan | Semgrep sobre corpus opengrep (1571 reglas), reglas regex propias, SonarQube Community |
 | IA | OpenAI vía `fetch` directo, modo JSON, modelo por operador (`OPENAI_MODEL`) |
 | Tests | 200 ficheros de test en backend, 61 en frontend, 4 specs Playwright |
-| Hosting | Railway (API), Cloudflare Pages (SPA), Supabase (datos), Cloudflare Secrets Store (secretos) |
+| Hosting | Railway (API y PostgREST, este último sin dominio público), Cloudflare Pages (SPA), Neon (datos), Cloudflare Secrets Store (secretos) |
 
 ### Estado real
 
@@ -77,7 +77,7 @@ graph TB
     subgraph Dockier["Dockier (SaaS)"]
         SPA["SPA React<br/>Cloudflare Pages"]
         API["API Fastify<br/>Railway"]
-        DB[("Supabase Postgres<br/>datos + pgboss")]
+        DB[("Neon Postgres<br/>datos + pgboss")]
     end
 
     subgraph ControlPlane["Control plane de despliegue"]
@@ -208,19 +208,22 @@ graph TB
         SUB["Subproceso de scan<br/>nice 19, grupo propio"]
     end
 
-    subgraph Supabase
-        PG[("Postgres<br/>public + pgboss")]
-        AUTH["Supabase Auth<br/>solo envío de OTP"]
+    PGR["PostgREST autoalojado<br/>sin dominio público"]
+    subgraph Neon
+        PG[("Postgres 18<br/>public + pgboss")]
+        AUTH["Neon Auth · Managed Better Auth<br/>credencial y envío del código"]
     end
 
     SPA -->|"HTTPS · Bearer JWT · X-Workspace-Id"| FASTIFY
     SPA -->|"WebSocket ?token="| FASTIFY
+    SPA -->|"código por email · JWT de Neon"| AUTH
     FASTIFY --> Services
-    Services --> PG
+    Services --> PGR --> PG
     FASTIFY --> WORKERS
-    WORKERS --> PG
+    WORKERS --> PGR
+    WORKERS -->|"pg-boss: SQL directo"| PG
     WORKERS --> SUB
-    Services --> AUTH
+    Services -->|"verifica el JWT contra el JWKS"| AUTH
 ```
 
 **Lo importante de esta vista:** el backend es un **monolito modular en un solo proceso**. Los workers no son servicios aparte: se registran en el mismo proceso que sirve HTTP. El sistema está *preparado* para partirse — `SERVICE_NAME` acepta un servicio concreto y el registro de workers declara qué servicio posee cada uno — pero en producción se ejecuta siempre como `gateway`. Esa es una opción de diseño con una consecuencia operativa concreta: un scan de Semgrep compite por CPU con el tráfico HTTP, y por eso el scan se aísla en un subproceso con `nice 19`.
@@ -231,7 +234,7 @@ graph TB
 |---|---|---|
 | Monolito modular en un proceso | Microservicios desde el día uno | Un equipo de tres personas. El registro por `SERVICE_NAME` deja la puerta abierta sin pagar el coste hoy. |
 | pg-boss sobre el Postgres de la aplicación | Redis / SQS | Una dependencia menos. Entrega al menos una vez y persistencia tras caída con la base de datos que ya existe. |
-| Supabase como Postgres gestionado, no como backend | PostgREST + RLS como API | El navegador **nunca** habla con Postgres: la migración `0093` revoca los permisos de escritura a `anon` y `authenticated`. Toda la lógica vive en el backend con la service key. |
+| Postgres gestionado por Neon, con un PostgREST propio delante | El PostgREST alojado de Supabase, publicado a internet con clave anónima | El navegador **nunca** habla con la base de datos. Nuestro PostgREST no tiene dominio público y no define `PGRST_DB_ANON_ROLE`, así que una petición sin token recibe 401 y el rol llega únicamente en un claim firmado. Toda la lógica vive en el backend. |
 | Dokploy como control plane de despliegue | Construir orquestación propia | Build de contenedor, Traefik, TLS y gestión de servidores remotos resueltos. El coste son las trampas de su API, documentadas en §10.10. |
 | Cómputo en la cuenta del cliente | Cómputo compartido de Dockier | Cero coste de infraestructura por cliente, y el cliente mantiene la propiedad de sus recursos. El coste es que un teardown fallido deja recursos facturando en una cuenta ajena, lo que convierte el orden del teardown en código *load-bearing*. |
 | Delegar `/healthz` y `/readyz` a semánticas distintas | Un solo endpoint de salud | El proceso sirve HTTP correctamente aunque la cola no haya arrancado. `/healthz` es un literal estático porque las sondas de plataforma dependen de su payload exacto. |
@@ -245,7 +248,7 @@ Cada módulo bajo `backend/src/services/<dominio>/` sigue la misma forma:
   routes.ts          → composición; registra submódulos de rutas
   routes/*.ts        → handlers Fastify: validación zod, permisos, mapeo
   schemas.ts         → esquemas zod de petición/respuesta + tipos de fila
-  domain/*.ts        → lógica de negocio; único lugar que habla con Supabase
+  domain/*.ts        → lógica de negocio; único lugar que habla con la base de datos
   domain/mappers.ts  → rowToX(): snake_case de BD → camelCase de API
   __tests__/*.test.ts
 ```
@@ -303,7 +306,7 @@ Configurado en `app.ts` y `shared/http/`. Cada pieza existe por un fallo concret
 
 | Servicio | Responsabilidad | Observaciones |
 |---|---|---|
-| `auth` | OTP passwordless, sesión JWT, 2FA TOTP, tenants, facturación | Supabase Auth solo envía el código; la sesión la emite Dockier |
+| `auth` | Canje del token de Neon Auth, sesión JWT, 2FA TOTP, tenants, facturación | Neon Auth es dueño de la credencial y envía el código; la sesión la emite Dockier |
 | `users` | Membresías, altas, borrado | El borrado y la jerarquía de roles tienen trampas documentadas |
 | `roles` | Roles por tenant y permisos | Borrado duro; sin soft-delete desde `0095` |
 | `projects` | CRUD de proyectos, workspaces, tags, env cifrado, wp-config, push-to-deploy | `workspace_id` vive aquí y en ningún otro sitio |
@@ -424,15 +427,15 @@ El fichero `.env` de un proyecto tiene además una **división deliberada de lec
 
 | Aspecto | Estado |
 |---|---|
-| Acceso del navegador | Ninguno. Sin supabase-js en el frontend. |
+| Acceso del navegador | Ninguno. El frontend no lleva cliente de base de datos; `supabase-js` está desinstalado. |
 | Permisos de `anon` | Revocados por completo (`0093`) |
 | Permisos de `authenticated` | Solo `SELECT`; las políticas RLS por organización siguen como segunda capa |
 | RLS en tablas nuevas | Un trigger lo activa automáticamente (`0084`) |
 | Funciones públicas | Endurecidas en `0083` |
-| Acceso del backend | Service key, un único cliente `supabaseAdmin` |
+| Acceso del backend | Un único cliente `dbClient` (`@supabase/postgrest-js`) contra el PostgREST propio, autenticado con un JWT de servicio firmado con `POSTGREST_JWT_SECRET` |
 | Migraciones | `migrations/`, prefijo numérico monótono, aplicadas con `infra/setup-external-db.sh` |
 
-**Trampa operativa que hay que conocer:** un `select` de supabase-js corta silenciosamente en 1000 filas. Cualquier recuento, suma o recorrido completo debe usar el helper `selectAllRows`. El teardown lo hace precisamente por esto: un stack visible solo en despliegues antiguos nunca se destruiría y seguiría facturando.
+**Trampa operativa que hay que conocer:** un `select` corta silenciosamente en 1000 filas — es el tope de PostgREST (`PGRST_DB_MAX_ROWS`), y el query builder se comporta igual que supabase-js porque es el mismo. Cualquier recuento, suma o recorrido completo debe usar el helper `selectAllRows`. El teardown lo hace precisamente por esto: un stack visible solo en despliegues antiguos nunca se destruiría y seguiría facturando.
 
 ---
 
@@ -453,18 +456,18 @@ sequenceDiagram
     actor U as Usuario
     participant SPA
     participant API
-    participant SB as Supabase Auth
+    participant SB as Neon Auth · Better Auth
     participant DB as Postgres
 
     U->>SPA: email
-    SPA->>API: POST /auth/passwordless/start
-    API->>SB: signInWithOtp
+    SPA->>SB: emailOtp.sendVerificationOtp
     SB-->>U: email con código
     U->>SPA: código
-    SPA->>API: POST /auth/passwordless/verify
-    API->>SB: verifyOtp
-    SB-->>API: identidad verificada
-    API->>DB: aprovisiona usuario, organización y membresía si no existen
+    SPA->>SB: signIn.emailOtp
+    SB-->>SPA: JWT de Neon, EdDSA, 15 min
+    SPA->>API: POST /auth/neon/exchange
+    API->>SB: verifica contra el JWKS de Neon
+    API->>DB: vincula por auth_subject, o por email si está verificado
 
     alt 2FA activo
         API-->>SPA: challenge JWT, purpose=2fa, 5 min
@@ -478,7 +481,7 @@ sequenceDiagram
 
 Puntos que importan:
 
-- **Supabase Auth solo verifica el correo.** La sesión que usa la API es un JWT HS256 propio, firmado con `JWT_SECRET` (mínimo 32 caracteres, porque un secreto corto se fuerza offline desde un solo token) y que contiene `userId`, `email` y `tenantId`.
+- **Neon Auth (Managed Better Auth) es dueño de la credencial y envía el código.** La sesión que usa la API es un JWT HS256 propio, firmado con `JWT_SECRET` (mínimo 32 caracteres, porque un secreto corto se fuerza offline desde un solo token) y que contiene `userId`, `email` y `tenantId`.
 - **El challenge de 2FA es un token con `purpose`.** `verifyAuthToken` rechaza cualquier token que lleve `purpose`, de modo que un challenge nunca puede usarse como sesión.
 - **No hay ninguna vía que salte el 2FA.** `/auth/demo-login` y `/auth/password/login` existían tras `ENABLE_DEV_LOGIN` y firmaban la sesión sin consultar `isTwoFactorEnabled`; se eliminaron junto con la columna `users.password_hash` (migración `0003`). El segundo factor es ahora obligatorio en todos los caminos.
 - **El 2FA tiene recovery codes hasheados y un contador de último uso** (`0090`–`0092`), y el secreto en claro se eliminó del esquema.
@@ -1122,7 +1125,7 @@ sequenceDiagram
 
 ### 13.3 Escrituras de progreso y cancelación
 
-`updateScanProgress` se llama una vez por fichero por motor, todas sin `await`. **Reclama su slot del throttle de 400 ms *antes* del round-trip a Supabase** — reclamarlo después dejaba pasar a todos los llamantes concurrentes, lo que abría miles de sockets y mataba un scan de 5k ficheros con `EMFILE`. El UPDATE se restringe a `status in (running, pending)` para que una escritura ya en vuelo no pueda borrar el motivo de fallo que `markScanFailed` acaba de guardar.
+`updateScanProgress` se llama una vez por fichero por motor, todas sin `await`. **Reclama su slot del throttle de 400 ms *antes* del round-trip a la base de datos** — reclamarlo después dejaba pasar a todos los llamantes concurrentes, lo que abría miles de sockets y mataba un scan de 5k ficheros con `EMFILE`. El UPDATE se restringe a `status in (running, pending)` para que una escritura ya en vuelo no pueda borrar el motivo de fallo que `markScanFailed` acaba de guardar.
 
 La cancelación solo estampa `scans.cancel_requested_at`; la instancia que posee el subproceso lo sondea cada 5 s y termina el grupo. Esto funciona con cualquier número de instancias de backend: **no hay registro de subprocesos al que enrutar la petición**. Es una columna dedicada, no una clave en `scans.summary`, porque los escritores de progreso hacen read-modify-write del summary completo y un flag ahí se perdería si aterriza entre una de sus lecturas y su escritura.
 
@@ -1282,14 +1285,15 @@ graph LR
     end
     subgraph RW["Railway"]
         BE["backend/Dockerfile<br/>healthcheck /healthz<br/>restart ON_FAILURE, máx 10"]
+        PGR["PostgREST<br/>sin dominio público"]
     end
-    subgraph SB["Supabase"]
+    subgraph SB["Neon"]
         PG[("Postgres")]
     end
     DOK["Dokploy autoalojado"]
 
     PAGES --> BE
-    BE --> PG
+    BE --> PGR --> PG
     BE --> DOK
     BRIDGE --> SECRETS
     BE -->|"LOAD_SECRETS_FROM=cloudflare"| BRIDGE
@@ -1325,7 +1329,7 @@ Fuente única de verdad: `migrations/`, prefijo numérico monótono. Se aplican 
 
 Reglas del repositorio:
 
-- **Toda tabla o función nueva en `public` necesita RLS activado.** Un trigger (`0084`) lo hace automáticamente, pero conviene verificarlo: el asesor de seguridad de Supabase envía avisos `rls_disabled_in_public`.
+- **Toda tabla nueva en `public` necesita `ENABLE ROW LEVEL SECURITY` escrito en su migración.** El event trigger que lo hacía solo desapareció con `0100`, junto con todas las políticas: la RLS queda **activada y sin políticas**, que deniega a cualquiera salvo el rol propietario con el que conecta PostgREST.
 - **No se escribe migración para cambios que solo tocan datos** — filas de seed, concesión de permisos, backfill de filas existentes. Esos van como SQL idempotente documentado y ejecutado a mano.
 - `/readyz` reporta `migrations: pending` con la lista de versiones, lo que convierte una migración no aplicada en un estado observable.
 

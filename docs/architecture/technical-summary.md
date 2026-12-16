@@ -21,12 +21,12 @@ Una plataforma SaaS que une en un panel lo que un equipo pequeño resuelve hoy c
 |---|---|
 | Backend | Fastify 5.12 + TypeScript estricto, ~566 ficheros, 14 módulos de servicio, ~190 rutas HTTP |
 | Frontend | React 19 + Vite + Tailwind v4, ~399 ficheros, 12 rutas lazy |
-| Datos | Supabase Postgres, 87 migraciones SQL |
+| Datos | Neon Postgres (18, `eu-central-1`) tras un PostgREST autoalojado; esquema en `migrations/` |
 | Colas | pg-boss sobre el mismo Postgres, 7 colas |
 | Scanning | Semgrep (1571 reglas opengrep), reglas regex propias, SonarQube Community |
 | IA | OpenAI vía `fetch`, modo JSON, modelo fijado por el operador |
 | Tests | 200 ficheros backend (2448 tests), 61 frontend, 4 specs Playwright |
-| Hosting | Railway (API), Cloudflare Pages (SPA), Supabase (datos), Cloudflare Secrets Store |
+| Hosting | Railway (API + PostgREST, este último sin dominio público), Cloudflare Pages (SPA), Neon (datos), Cloudflare Secrets Store |
 
 ### Estado real
 
@@ -54,8 +54,9 @@ graph TB
         BLD["Build de sitio estático<br/>uid 10001 sin privilegios"]
     end
 
-    subgraph Supabase
-        PG[("Postgres<br/>public + pgboss")]
+    PGR["PostgREST autoalojado<br/>2.º servicio Railway, sin dominio público"]
+    subgraph Neon
+        PG[("Postgres 18<br/>public + pgboss")]
     end
 
     DOK["Dokploy<br/>UNA instancia autoalojada"]
@@ -66,8 +67,9 @@ graph TB
     end
 
     SPA -->|"Bearer JWT · X-Workspace-Id"| API
-    API --> SVC --> PG
-    API --> WRK --> PG
+    API --> SVC --> PGR --> PG
+    API --> WRK --> PGR
+    WRK -->|"pg-boss: SQL directo"| PG
     WRK --> SUB
     WRK --> BLD
     SVC --> DOK
@@ -84,7 +86,7 @@ graph TB
 |---|---|
 | Monolito modular | Un equipo de tres personas. El registro por `SERVICE_NAME` deja la puerta abierta sin pagar el coste hoy |
 | pg-boss sobre el Postgres de la aplicación | Una dependencia menos; entrega al menos una vez y persistencia tras caída con la base de datos que ya existe |
-| Supabase como Postgres gestionado, no como backend | El navegador **nunca** habla con Postgres: la migración `0093` revoca la escritura a `anon` y `authenticated`. Toda la lógica vive en el backend con la service key |
+| Postgres gestionado por Neon, con PostgREST propio delante | El navegador **nunca** habla con la base de datos. Ese PostgREST no tiene dominio público y no define `PGRST_DB_ANON_ROLE`, así que una petición sin token recibe 401 y el rol llega solo en un claim firmado. Toda la lógica vive en el backend |
 | Dokploy como control plane | Build de contenedor, Traefik, TLS y servidores remotos resueltos. El coste son las trampas de su API |
 | Cómputo en la cuenta del cliente | Cero coste de infraestructura por cliente, y el cliente mantiene la propiedad. El coste es que un teardown fallido deja recursos facturando en una cuenta ajena, lo que convierte el orden del teardown en código *load-bearing* |
 
@@ -95,7 +97,7 @@ services/<dominio>/
   routes.ts      → composición
   routes/*.ts    → handlers: validación zod, permisos, mapeo
   schemas.ts     → esquemas zod + tipos de fila
-  domain/*.ts    → negocio; único lugar que habla con Supabase
+  domain/*.ts    → negocio; único lugar que habla con la base de datos
   domain/mappers.ts → rowToX(): snake_case de BD → camelCase de API
 ```
 
@@ -133,17 +135,17 @@ La **organización** es la frontera de aislamiento: membresías, roles, credenci
 
 | Aspecto | Estado |
 |---|---|
-| Acceso del navegador | Ninguno. Sin supabase-js en el frontend |
-| `anon` | Permisos revocados por completo (`0093`) |
-| `authenticated` | Solo `SELECT`; las políticas RLS por organización como segunda capa |
-| Tablas nuevas | RLS activado por trigger (`0084`) |
+| Acceso del navegador | Ninguno. El frontend no lleva cliente de base de datos; `supabase-js` está desinstalado |
+| `anon` / `authenticated` | Sin privilegios y sin login. Sobreviven en Neon porque no dejó borrarlos; `0100` les revocó todo |
+| RLS | **Activada y sin políticas** en cada tabla (`0100` las eliminó todas), lo que deniega a cualquiera salvo el rol propietario con el que conecta PostgREST |
+| Tablas nuevas | Cada migración debe escribir `ENABLE ROW LEVEL SECURITY`: el event trigger que lo hacía solo ya no existe (`0100`) |
 | Cifrado en reposo | AES-256-GCM con `ENV_ENCRYPTION_KEY` para PATs de Git, credenciales cloud, claves SSH, integraciones, contraseñas de reglas de red, `.env` de proyecto y secretos de webhook |
 
-> **Trampa:** un `select` de supabase-js corta en silencio a 1000 filas. Todo recuento o recorrido completo debe usar `selectAllRows`. El teardown lo hace por esto: un stack visible solo en despliegues antiguos nunca se destruiría y seguiría facturando.
+> **Trampa:** un `select` corta en silencio a 1000 filas — es el tope de PostgREST (`PGRST_DB_MAX_ROWS`), y `postgrest-js` se comporta igual que supabase-js porque es el mismo query builder. Todo recuento o recorrido completo debe usar `selectAllRows`. El teardown lo hace por esto: un stack visible solo en despliegues antiguos nunca se destruiría y seguiría facturando.
 
 ### Autenticación
 
-Supabase Auth **solo verifica el correo**. La sesión es un JWT HS256 propio con `userId`, `email` y `tenantId`. El challenge de 2FA es un token con `purpose`, y `verifyAuthToken` rechaza cualquier token que lo lleve, así que un challenge nunca puede usarse como sesión. No existe ninguna vía que salte el 2FA: el login por contraseña y el demo que lo hacían se eliminaron.
+**Neon Auth (Managed Better Auth) es dueño de la credencial y envía el código** por correo; el frontend canjea su token en `POST /auth/neon/exchange`, que lo verifica contra el JWKS de Neon. La sesión que usa la API es un JWT HS256 propio con `userId`, `email` y `tenantId`, de 7 días. `services/auth/domain/email-otp.ts` y Resend siguen existiendo tras `/auth/passwordless/*`, pero la UI de login ya no los llama. El challenge de 2FA es un token con `purpose`, y `verifyAuthToken` rechaza cualquier token que lo lleve, así que un challenge nunca puede usarse como sesión. No existe ninguna vía que salte el 2FA: el login por contraseña y el demo que lo hacían se eliminaron.
 
 ### Permisos
 
@@ -469,7 +471,7 @@ Los scans son **manuales**: no hay cron, ni trigger por webhook, ni gate en el d
 |---|---|
 | API | Railway, desde `backend/Dockerfile`, healthcheck `/healthz` |
 | SPA | Cloudflare Pages |
-| Datos | Supabase Postgres |
+| Datos | Neon Postgres |
 | Secretos | `.env` en local; Cloudflare Secrets Store en producción, resuelto por un Worker puente **antes** de validar la config |
 | Migraciones | `migrations/`, aplicadas con `pnpm db:migrate` por la URL directa, no el pooler |
 

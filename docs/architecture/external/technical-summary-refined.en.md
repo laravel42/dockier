@@ -28,8 +28,9 @@ graph TB
         BLD["Static site build<br/>uid 10001, unprivileged"]
     end
 
-    subgraph Supabase
-        PG[("Postgres<br/>public + pgboss")]
+    PGR["Self-hosted PostgREST<br/>2nd Railway service, no public domain"]
+    subgraph Neon
+        PG[("Postgres 18<br/>public + pgboss")]
     end
 
     DOK["Dokploy<br/>ONE self-hosted instance"]
@@ -40,8 +41,9 @@ graph TB
     end
 
     SPA -->|"Bearer JWT · X-Workspace-Id"| API
-    API --> SVC --> PG
-    API --> WRK --> PG
+    API --> SVC --> PGR --> PG
+    API --> WRK --> PGR
+    WRK -->|"pg-boss: direct SQL"| PG
     WRK --> SUB
     WRK --> BLD
     SVC --> DOK
@@ -58,7 +60,7 @@ graph TB
 |---|---|
 | Modular monolith | A team of three. The `SERVICE_NAME` registry leaves the door open without paying the cost today |
 | pg-boss on the application's own Postgres | One dependency fewer; at-least-once delivery and crash persistence using the database that already exists |
-| Supabase as managed Postgres, not as a backend | The browser **never** talks to Postgres: migration `0093` revokes write access from `anon` and `authenticated`. All logic lives in the backend with the service key |
+| Postgres managed by Neon, behind a PostgREST of our own | The browser **never** talks to the database. That PostgREST has no public domain and sets no `PGRST_DB_ANON_ROLE`, so a request without a token gets a 401 and the role arrives only in a signed claim. All logic lives in the backend |
 | Dokploy as the control plane | Container builds, Traefik, TLS and remote server management already solved. The cost is its API's quirks |
 | Compute in the customer's account | Zero infrastructure cost per customer, and the customer keeps ownership. The cost is that a failed teardown leaves resources billing in someone else's account, which makes the teardown's ordering load-bearing code |
 
@@ -69,7 +71,7 @@ services/<domain>/
   routes.ts      → composition
   routes/*.ts    → handlers: zod validation, permissions, mapping
   schemas.ts     → zod schemas + row types
-  domain/*.ts    → business logic; the only place that talks to Supabase
+  domain/*.ts    → business logic; the only place that talks to the database
   domain/mappers.ts → rowToX(): snake_case DB → camelCase API
 ```
 
@@ -107,17 +109,17 @@ The **organization** is the isolation boundary: memberships, roles, credentials 
 
 | Aspect | State |
 |---|---|
-| Browser access | None. No supabase-js in the frontend |
+| Browser access | None. The frontend carries no database client; `supabase-js` is uninstalled |
 | `anon` | All privileges revoked (`0093`) |
 | `authenticated` | `SELECT` only; the per-organization RLS policies remain as a second layer |
 | New tables | RLS enabled by trigger (`0084`) |
 | Encryption at rest | AES-256-GCM with `ENV_ENCRYPTION_KEY` for Git PATs, cloud credentials, SSH keys, integrations, network rule passwords, project `.env` files and webhook secrets |
 
-> **Trap:** a supabase-js `select` silently caps at 1000 rows. Any count or full traversal must use `selectAllRows`. Teardown does exactly this: a stack visible only in older deployments would never be destroyed and would keep billing.
+> **Trap:** a `select` silently caps at 1000 rows — it is PostgREST's own ceiling (`PGRST_DB_MAX_ROWS`), and `postgrest-js` behaves exactly like supabase-js because it is the same query builder. Any count or full traversal must use `selectAllRows`. Teardown does exactly this: a stack visible only in older deployments would never be destroyed and would keep billing.
 
 ### Authentication
 
-Supabase Auth **only verifies the email**. The session is Dockier's own HS256 JWT carrying `userId`, `email` and `tenantId`. The 2FA challenge is a token with a `purpose`, and `verifyAuthToken` rejects any token carrying one, so a challenge can never be used as a session. No path skips 2FA: the password login and the demo login that did were removed.
+**Neon Auth (Managed Better Auth) owns the credential and emails the code**; the frontend exchanges its token at `POST /auth/neon/exchange`, which verifies it against Neon's JWKS. The session the API uses is Dockier's own HS256 JWT carrying `userId`, `email` and `tenantId`, valid for 7 days. `services/auth/domain/email-otp.ts` and Resend still sit behind `/auth/passwordless/*`, but the sign-in UI no longer calls them. The 2FA challenge is a token with a `purpose`, and `verifyAuthToken` rejects any token carrying one, so a challenge can never be used as a session. No path skips 2FA: the password login and the demo login that did were removed.
 
 ### Permissions
 
@@ -443,7 +445,7 @@ Scans are **manual**: no cron, no webhook trigger, no scan-on-deploy gate. The o
 |---|---|
 | API | Railway, from `backend/Dockerfile`, healthcheck `/healthz` |
 | SPA | Cloudflare Pages |
-| Data | Supabase Postgres |
+| Data | Neon Postgres |
 | Secrets | `.env` locally; Cloudflare Secrets Store in production, resolved by a bridge Worker **before** config validation |
 | Migrations | `migrations/`, applied with `pnpm db:migrate` over the direct URL, not the pooler |
 
