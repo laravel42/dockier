@@ -75,6 +75,7 @@ pnpm test
 pnpm backend:typecheck
 ```
 
-## Migration note
+## API reference
 
-This backend replaced the former Encore runtime. Historical migration details: [`docs/MIGRATION_FASTIFY.md`](../docs/MIGRATION_FASTIFY.md).
+Route schemas generate the OpenAPI document. Regenerate the committed copy with `pnpm openapi:emit`
+after changing any of them; Swagger UI is at `/docs` outside production.

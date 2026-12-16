@@ -14,6 +14,6 @@ For accurate product and architecture documentation, use:
 - [`PRODUCT.md`](../../PRODUCT.md)
 - [`DESCRIPTION.md`](../../DESCRIPTION.md)
 - [`AGENTS.md`](../../AGENTS.md)
-- [`docs/MIGRATION_FASTIFY.md`](../../docs/MIGRATION_FASTIFY.md)
+- [`docs/api/overview.mdx`](../../docs/api/overview.mdx) and the generated `docs/api/openapi.json`
 
 When implementing from a spec here, verify behavior against the current Fastify codebase first.
