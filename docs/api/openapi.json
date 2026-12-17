@@ -17271,7 +17271,8 @@
           }
         ],
         "x-required-permissions": [
-          "scan:create_issue"
+          "scan:create_issue",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -17365,7 +17366,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -17482,7 +17484,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -17547,7 +17550,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -17647,7 +17651,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -17783,7 +17788,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -17912,7 +17918,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -18068,7 +18075,8 @@
           }
         ],
         "x-required-permissions": [
-          "scan:create_issue"
+          "scan:create_issue",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -18158,7 +18166,8 @@
           }
         ],
         "x-required-permissions": [
-          "scan:create_issue"
+          "scan:create_issue",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -18340,7 +18349,8 @@
           }
         ],
         "x-required-permissions": [
-          "scan:create_mr"
+          "scan:create_mr",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -18442,7 +18452,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -18598,7 +18609,8 @@
           }
         ],
         "x-required-permissions": [
-          "scan:create_mr"
+          "scan:create_mr",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -18679,7 +18691,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -18749,7 +18762,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {
@@ -18898,7 +18911,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {
@@ -18990,7 +19003,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {
@@ -19111,7 +19124,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {
@@ -19216,7 +19229,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -19311,7 +19325,8 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view",
+          "a repository attached to a project in the caller's organization"
         ],
         "responses": {
           "200": {
@@ -19485,7 +19500,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {
@@ -19546,7 +19561,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {
@@ -19604,7 +19619,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {
@@ -19662,7 +19677,7 @@
           }
         ],
         "x-required-permissions": [
-          "credential:view"
+          "project:view"
         ],
         "responses": {
           "200": {

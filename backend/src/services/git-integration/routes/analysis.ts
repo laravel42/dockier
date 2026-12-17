@@ -37,7 +37,7 @@ import {
   readSensitiveCache,
   repoBranchKey,
 } from "../domain/cache.js";
-import { requireConnection } from "./shared.js";
+import { isRepoInTenant, requireConnection, requireRepoInTenant } from "./shared.js";
 import { badgesFromAnalysisResult, badgesFromStackResult } from "../domain/badges.js";
 import { resolveFaviconsBatch } from "../domain/favicon-batch.js";
 
@@ -48,7 +48,7 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/stack-analysis",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-stack" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-stack" }), requireRepoInTenant("query")],
       handlerTimeout: 45_000,
       schema: {
         tags: ["git-integration"],
@@ -109,7 +109,7 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.post(
     "/git/analyze-sensitive-data",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 10, windowMs: 60_000, prefix: "git-analyze-sensitive" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 10, windowMs: 60_000, prefix: "git-analyze-sensitive" })],
       schema: {
         tags: ["git-integration"],
         summary: "Analyze SQL schema with AI",
@@ -171,7 +171,15 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.get(
     "/git/repo-badges",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 30, windowMs: 60_000, prefix: "git-badges" })],
+      // The one repo route with no `requireRepoInTenant`: the project create
+      // form previews the badges of the repo the user is PICKING, which by
+      // definition is not attached to a project yet (frontend
+      // pages/Projects/useProjectForm.ts). The batch route below is cache-only
+      // and keyed by tenant, so it needs no check either.
+      // shortcut: with a connectionId this still analyses any repo the org token
+      // reaches, disclosing its framework list — names, never file contents.
+      // Upgrade when the form can say which repo it is about to attach.
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 30, windowMs: 60_000, prefix: "git-badges" })],
       schema: {
         tags: ["git-integration"],
         summary: "Get technology badges",
@@ -253,7 +261,7 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.post(
     "/git/repo-badges/batch",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 60, windowMs: 60_000, prefix: "git-badges-batch" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 60, windowMs: 60_000, prefix: "git-badges-batch" })],
       schema: {
         tags: ["git-integration"],
         summary: "Get technology badges for several repos, from cache only",
@@ -326,7 +334,7 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.post(
     "/git/repo-favicons/batch",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 60, windowMs: 60_000, prefix: "git-favicons-batch" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 60, windowMs: 60_000, prefix: "git-favicons-batch" })],
       handlerTimeout: 45_000,
       schema: {
         tags: ["git-integration"],
@@ -370,7 +378,7 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.get(
     "/git/repo-favicon",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 30, windowMs: 60_000, prefix: "git-favicon" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 30, windowMs: 60_000, prefix: "git-favicon" }), requireRepoInTenant("query")],
       handlerTimeout: 45_000,
       schema: {
         tags: ["git-integration"],
@@ -454,7 +462,7 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/repo-analyze",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-repo-analyze" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-repo-analyze" }), requireRepoInTenant("query")],
       handlerTimeout: 90_000,
       schema: {
         tags: ["git-integration"],
@@ -631,6 +639,13 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
           throw app.httpErrors.badRequest(`Missing required field: ${key}`);
         }
       }
+      // Checked here rather than with the `requireRepoInTenant` pre-handler the
+      // other repo routes carry: `owner`/`repo` are optional in this body and
+      // come from the finding when `findingId` is given. A finding is already
+      // scoped to the tenant, so only a client-supplied pair needs the check.
+      if (!request.body.findingId && !(await isRepoInTenant(auth.tenantId, `${body.owner}/${body.repo}`))) {
+        throw app.httpErrors.forbidden("This repository is not attached to a project in your organization");
+      }
 
       return await createMergeRequest(
         conn,
@@ -660,7 +675,7 @@ export async function registerAnalysisRoutes(app: FastifyInstance) {
   typed.post(
     "/git/ai/summarize-finding",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: app.requirePermission(PERMISSIONS.PROJECT_VIEW),
       schema: {
         tags: ["git-integration"],
         summary: "Summarize security finding for issue title",

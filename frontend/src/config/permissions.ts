@@ -150,7 +150,7 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
       {
         name: "Credentials",
         permissions: [
-          { key: "credential:view", label: "View server providers and git connections", locked: true },
+          { key: "credential:view", label: "View server providers and git connections" },
           { key: "credential:manage", label: "Manage server providers and git connections" },
         ],
       },

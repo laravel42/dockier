@@ -12,7 +12,7 @@ import { fetchRepoFile } from "../domain/providers/provider-client.js";
 import { getErrMsg } from "../../../shared/utils/error-message.js";
 import { getGitProvider, type RepoStats } from "../domain/providers/git-provider.js";
 import { parseJsonField, readRepoCache, writeRepoCache } from "../domain/cache.js";
-import { requireConnection, isPlaceholderStats, needsContributorProfileRefresh } from "./shared.js";
+import { requireConnection, requireRepoInTenant, isPlaceholderStats, needsContributorProfileRefresh } from "./shared.js";
 import { planIssueFix, applyIssueFix, type FixIssuePlan } from "../domain/ai/fix-issue-ai.js";
 import { generatePRReview, postPRReview } from "../domain/ai/review-pr-ai.js";
 import { fixIssuePlanSchema } from "../schemas.js";
@@ -26,7 +26,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.post(
     "/git/connections/:connectionId/issues",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_ISSUE), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-issues" })],
+      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_ISSUE), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-issues" }), requireRepoInTenant("body")],
       schema: {
         tags: ["git-integration"],
         summary: "Create Git issue",
@@ -61,7 +61,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/recent-commits",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), requireRepoInTenant("query")],
       schema: {
         tags: ["git-integration"],
         summary: "Get recent commits",
@@ -102,7 +102,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/file-content",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), requireRepoInTenant("query")],
       schema: {
         tags: ["git-integration"],
         summary: "Get file content from repository",
@@ -123,7 +123,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/repo-members",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), requireRepoInTenant("query")],
       schema: {
         tags: ["git-integration"],
         summary: "List repo members",
@@ -149,7 +149,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/open-issues",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), requireRepoInTenant("query")],
       schema: {
         tags: ["git-integration"],
         summary: "Get open issues",
@@ -190,7 +190,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/pull-requests",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), requireRepoInTenant("query")],
       schema: {
         tags: ["git-integration"],
         summary: "Get open pull/merge requests",
@@ -230,7 +230,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.get(
     "/git/connections/:connectionId/repo-stats",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-stats" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-stats" }), requireRepoInTenant("query")],
       schema: {
         tags: ["git-integration"],
         summary: "Get repository stats",
@@ -301,7 +301,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.patch(
     "/git/connections/:connectionId/issues/:issueNumber/close",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_ISSUE), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-close-issue" })],
+      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_ISSUE), tenantRateLimit({ max: 20, windowMs: 60_000, prefix: "git-close-issue" }), requireRepoInTenant("body")],
       schema: {
         tags: ["git-integration"],
         summary: "Close a Git issue",
@@ -332,7 +332,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.post(
     "/git/connections/:connectionId/fix-issue/plan",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_ISSUE), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-fix-issue" })],
+      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_ISSUE), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-fix-issue" }), requireRepoInTenant("body")],
       schema: {
         tags: ["git-integration"],
         summary: "Fix a Git issue using AI (creates branch, commits fix, opens PR)",
@@ -381,7 +381,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.post(
     "/git/connections/:connectionId/fix-issue/apply",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_MR), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-fix-apply" })],
+      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_MR), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-fix-apply" }), requireRepoInTenant("body")],
       schema: {
         tags: ["git-integration"],
         summary: "Open a pull request from a previously generated fix plan",
@@ -422,7 +422,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.post(
     "/git/connections/:connectionId/review-pr/generate",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-review-pr" })],
+      preHandler: [app.requirePermission(PERMISSIONS.PROJECT_VIEW), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-review-pr" }), requireRepoInTenant("body")],
       schema: {
         tags: ["git-integration"],
         summary: "Generate review comments for a pull request. Posts nothing.",
@@ -476,7 +476,7 @@ export async function registerRepositoryRoutes(app: FastifyInstance) {
   typed.post(
     "/git/connections/:connectionId/review-pr/post",
     {
-      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_MR), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-review-post" })],
+      preHandler: [app.requirePermission(PERMISSIONS.SCAN_CREATE_MR), tenantRateLimit({ max: 5, windowMs: 60_000, prefix: "git-review-post" }), requireRepoInTenant("body")],
       schema: {
         tags: ["git-integration"],
         summary: "Post an approved set of review comments to a pull request",

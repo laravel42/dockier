@@ -9,27 +9,13 @@
 import { dbClient } from "../../../shared/database/client.js";
 import { selectAllRows } from "../../../shared/database/query.js";
 import { logger } from "../../../shared/logger.js";
-import { parseRepositoryRef } from "../../git-integration/domain/repo-ref.js";
+import { repoRefKey } from "../../git-integration/domain/repo-ref.js";
 import type { GitPushEvent } from "./push-delivery.js";
 import { createAndEnqueueDeployment } from "./deployments.js";
 import { toDeployStrategy } from "../types.js";
 
 export type { GitPushEvent } from "./push-delivery.js";
 
-
-/**
- * `owner/repo`, lowercased, from any of the forms a repository is written in:
- * the webhook's `owner/repo`, a provider web URL, a URL with `.git`, or an SSH
- * remote. Null when the string names no repository.
- *
- * Lowercased because GitHub and GitLab treat the path case-insensitively while
- * a stored URL keeps whatever case it was created with.
- */
-function repoRefKey(repository: string | null | undefined): string | null {
-  if (!repository) return null;
-  const ref = parseRepositoryRef(repository);
-  return ref ? `${ref.owner}/${ref.repo}`.toLowerCase() : null;
-}
 
 /**
  * Process an incoming git push event.

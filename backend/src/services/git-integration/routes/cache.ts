@@ -16,7 +16,7 @@ export async function registerCacheRoutes(app: FastifyInstance) {
   typed.delete(
     "/git/stats-cache",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: app.requirePermission(PERMISSIONS.PROJECT_VIEW),
       schema: {
         tags: ["git-integration"],
         summary: "Invalidate stats cache",
@@ -33,7 +33,7 @@ export async function registerCacheRoutes(app: FastifyInstance) {
   typed.delete(
     "/git/stack-cache",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: app.requirePermission(PERMISSIONS.PROJECT_VIEW),
       schema: {
         tags: ["git-integration"],
         summary: "Invalidate stack cache",
@@ -50,7 +50,7 @@ export async function registerCacheRoutes(app: FastifyInstance) {
   typed.delete(
     "/git/analysis-cache",
     {
-      preHandler: app.requirePermission(PERMISSIONS.CREDENTIAL_VIEW),
+      preHandler: app.requirePermission(PERMISSIONS.PROJECT_VIEW),
       schema: {
         tags: ["git-integration"],
         summary: "Invalidate analysis cache",

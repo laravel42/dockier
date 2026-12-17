@@ -42,3 +42,20 @@ export function parseRepositoryRef(repository: string): { owner: string; repo: s
   }
   return ownerRepoFromParts(repository.replace(/\.git$/, ""));
 }
+
+/**
+ * `owner/repo`, lowercased, from any of the forms above. Null when the string
+ * names no repository.
+ *
+ * Lowercased because GitHub and GitLab treat the path case-insensitively while
+ * a stored URL keeps whatever case it was created with, so this is the only
+ * safe way to compare a repository a caller named against one we stored. Two
+ * callers depend on that: push-to-deploy matches a webhook's `owner/repo`
+ * against `projects.repository`, and the git routes check that a repository the
+ * client asked about is attached to a project in its own organization.
+ */
+export function repoRefKey(repository: string | null | undefined): string | null {
+  if (!repository) return null;
+  const ref = parseRepositoryRef(repository);
+  return ref ? `${ref.owner}/${ref.repo}`.toLowerCase() : null;
+}

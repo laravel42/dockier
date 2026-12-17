@@ -136,19 +136,26 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
 /**
  * Permissions that every role implicitly holds.
  *
- * These are read-only and required for the app shell to function at all:
- * without `role:view` a member cannot see the role they were assigned, and
- * without `credential:view` they cannot see the git connection backing their
- * own projects. The role editor renders them as locked checkboxes; this
- * constant is what makes that lock truthful, since roles can also be created
- * and updated directly through the API.
+ * `role:view` is here because a member who cannot see the role they were
+ * assigned cannot read their own access at all. The role editor renders it as a
+ * locked checkbox; this constant is what makes that lock truthful, since roles
+ * can also be created and updated directly through the API.
  *
  * Applied after the "cannot assign permissions you do not possess" escalation
- * check — both are view-only, so granting them is never an escalation.
+ * check — it is view-only, so granting it is never an escalation.
+ *
+ * `credential:view` was here too, which meant a custom role with no permissions
+ * at all still held it, and it gates the git connection routes: the repo
+ * picker, the branch list and (before they moved to `project:view`) everything
+ * the project Overview reads. A role that grants nothing must not reach an
+ * organization-wide git token. Both default templates list the key explicitly,
+ * so removing it from the baseline changes nothing for Admin or Member — only a
+ * custom role that was never given it loses the connection surfaces, which is
+ * the point. Do not add a permission here to make a screen work; gate the
+ * screen on the permission it is really about.
  */
 export const BASELINE_PERMISSIONS: PermissionKey[] = [
   PERMISSIONS.ROLE_VIEW,
-  PERMISSIONS.CREDENTIAL_VIEW,
 ];
 
 /**
