@@ -29,3 +29,6 @@ supabase/.temp
 # Git worktrees created for agent runs
 .worktrees/
 .neon
+
+# wrangler/miniflare local state, written by `wrangler dev`
+.wrangler/

@@ -8,6 +8,23 @@ function shouldLoadCloudflareSecrets(): boolean {
   return false;
 }
 
+/**
+ * The bridge answers with every production secret, and the request carries its bearer token, so
+ * plain http is only acceptable against a worker running on this machine (`wrangler dev`).
+ */
+export function assertSecureBridgeUrl(raw: string): void {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("CLOUDFLARE_SECRETS_BRIDGE_URL is not a valid URL");
+  }
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
+    throw new Error("CLOUDFLARE_SECRETS_BRIDGE_URL must use https (http is allowed only for localhost)");
+  }
+}
+
 async function loadFromSecretsBridge(): Promise<void> {
   const bridgeUrl = process.env.CLOUDFLARE_SECRETS_BRIDGE_URL;
   const bridgeToken = process.env.CLOUDFLARE_SECRETS_BRIDGE_TOKEN;
@@ -24,6 +41,7 @@ async function loadFromSecretsBridge(): Promise<void> {
     );
   }
 
+  assertSecureBridgeUrl(bridgeUrl);
   const response = await fetchWithTimeout(bridgeUrl, {
     headers: {
       Authorization: `Bearer ${bridgeToken}`,
