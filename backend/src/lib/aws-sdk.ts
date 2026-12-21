@@ -29,6 +29,7 @@ let _ecr: typeof import("@aws-sdk/client-ecr") | null = null;
 let _secretsManager: typeof import("@aws-sdk/client-secrets-manager") | null = null;
 let _cloudwatchLogs: typeof import("@aws-sdk/client-cloudwatch-logs") | null = null;
 let _acm: typeof import("@aws-sdk/client-acm") | null = null;
+let _cloudfront: typeof import("@aws-sdk/client-cloudfront") | null = null;
 
 // ─── Lazy loaders ──────────────────────────────────────────────────
 
@@ -49,6 +50,16 @@ export async function getCfn() {
  */
 export async function getAcm() {
   return (_acm ??= await import("@aws-sdk/client-acm"));
+}
+/**
+ * CloudFront.
+ *
+ * Only used to invalidate a static site's distribution after an upload. Like
+ * ACM, it is a global service with a single endpoint, so the client is built
+ * against us-east-1 whatever region the site lives in.
+ */
+export async function getCloudFront() {
+  return (_cloudfront ??= await import("@aws-sdk/client-cloudfront"));
 }
 
 export async function getSsm() {

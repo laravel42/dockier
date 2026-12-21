@@ -69,6 +69,7 @@ export const AWS_IAM_POLICY = JSON.stringify(
           "cloudfront:DeleteDistribution",
           "cloudfront:GetDistribution",
           "cloudfront:GetDistributionConfig",
+          "cloudfront:CreateInvalidation",
           "cloudfront:CreateOriginAccessControl",
           "cloudfront:GetOriginAccessControl",
           "cloudfront:UpdateOriginAccessControl",

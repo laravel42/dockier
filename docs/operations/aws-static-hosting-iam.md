@@ -81,6 +81,7 @@ teardown deleting the wrong thing.
 | Bucket policy for the distribution | `AWS::S3::BucketPolicy` in `s3.yml` | `s3:PutBucketPolicy`, `s3:GetBucketPolicy` |
 | CDN + origin access | `AWS::CloudFront::Distribution`, `AWS::CloudFront::OriginAccessControl` | `cloudfront:*Distribution*`, `cloudfront:*OriginAccessControl*` |
 | Clean-URL rewriting | `AWS::CloudFront::Function` in `s3.yml` | `cloudfront:CreateFunction`, `PublishFunction`, `UpdateFunction`, `DescribeFunction`, `GetFunction`, `DeleteFunction` |
+| Make the upload visible | `runPostDeploy()` → `CreateInvalidation` on `/*` | `cloudfront:CreateInvalidation` |
 | Teardown | `destroy()` | `s3:DeleteObject`, `s3:DeleteBucket`, `cloudformation:DeleteStack`, `cloudfront:DeleteDistribution` |
 | Request a custom-domain certificate | `ensureCertificateForDomains()` in `domains/domain/static/aws.ts` | `acm:RequestCertificate`, `acm:AddTagsToCertificate` |
 | Read certificate status + validation record | `describeCertificateWithRetry()` | `acm:DescribeCertificate` |
@@ -218,6 +219,7 @@ with the status alone plus a warning, rather than failing differently.
         "cloudfront:GetDistributionConfig",
         "cloudfront:UpdateDistribution",
         "cloudfront:DeleteDistribution",
+        "cloudfront:CreateInvalidation",
         "cloudfront:TagResource",
         "cloudfront:CreateOriginAccessControl",
         "cloudfront:GetOriginAccessControl",
@@ -269,9 +271,12 @@ region pin does buy is a bound on `acm:DeleteCertificate`: certificates outside
 reaches every certificate; only the code restricts deletion to the ones tagged
 `dockier:managed` + `dockier:projectId`.
 
-`cloudfront:CreateInvalidation` is **not** included. No code path calls
-CloudFront directly today, so it would be an unused grant. It becomes necessary
-when we add explicit invalidation — see the notes below.
+`cloudfront:CreateInvalidation` is the one action Dockier calls against
+CloudFront directly rather than through CloudFormation — `runPostDeploy` in
+`adapters/aws-s3.ts` purges the distribution after every upload. **A policy
+attached before this existed does not have it**, and the symptom is mild enough
+to miss: the deploy still succeeds and the log carries one line saying the cache
+was not invalidated. Add it to an existing policy; nothing else changes.
 
 ## Notes
 
@@ -279,12 +284,18 @@ when we add explicit invalidation — see the notes below.
   the existence check in `ensureS3Bucket` is authorized by `s3:ListBucket`. A
   missing bucket surfaces as a 404 and the adapter creates it; a *permissions*
   failure surfaces as a 403 and is rethrown.
-- **Cache invalidation is not currently needed for correctness.** The
-  distribution uses CloudFront's CachingOptimized policy
-  (`658327ea-f89d-4fab-a63d-7e88639e58f6`), which respects origin
-  `Cache-Control`. The adapter uploads HTML as `no-cache` and hashed assets as
-  `immutable`, so a redeploy serves fresh content. Explicit invalidation is still
-  worth adding for forced refreshes and for sites with unhashed assets.
+- **Every deploy invalidates `/*`.** The distribution uses CloudFront's
+  CachingOptimized policy (`658327ea-f89d-4fab-a63d-7e88639e58f6`), whose default
+  TTL is 24 h, so without a purge a finished deploy reached each edge only as
+  that TTL expired — per object, in no order, with nothing in the log to explain
+  it. One `/*` path per deploy also keeps this inside CloudFront's free monthly
+  allowance of 1 000 paths, which a per-file list would not.
+  The upload's own `Cache-Control` still matters, because an invalidation
+  reaches CloudFront and never a visitor's browser: `cacheControlFor()` sends
+  HTML as `no-cache`, a build's hashed assets as `immutable`, and everything
+  whose name survives the next deploy (`logo.png`, `style.css`, `robots.txt`) as
+  `max-age=0, must-revalidate`. Those used to go out as `immutable` for a year
+  too, which no purge could undo.
 - **First distribution is slow.** CloudFront takes 15–20 minutes to provision and
   about as long to delete. A deploy sitting in `deploying` is usually normal.
 - **`us-east-1` is special.** `CreateBucket` omits `LocationConstraint` there and

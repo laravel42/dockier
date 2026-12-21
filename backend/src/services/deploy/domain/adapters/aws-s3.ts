@@ -1,7 +1,7 @@
 import { join, extname } from "node:path";
 import { readdir, stat, readFile } from "node:fs/promises";
 import type { S3Client } from "@aws-sdk/client-s3";
-import { getS3, getCfn } from "../../../../lib/aws-sdk.js";
+import { getS3, getCfn, getCloudFront } from "../../../../lib/aws-sdk.js";
 import type {
   DeployAdapter,
   AdapterContext,
@@ -129,6 +129,64 @@ export function notFoundBehaviourFor(objectKeys: string[]): NotFoundBehaviour {
   // page; fall back to the homepage body, but still with a 404 status so the
   // response is at least honest.
   return { pagePath: has404 ? "/404.html" : "/index.html", responseCode: "404" };
+}
+
+/**
+ * Directories a generator fills exclusively with content-hashed files — Vite and
+ * Astro, Next, Nuxt, SvelteKit. Every one of these frameworks copies a project's
+ * own `public/` to the ROOT of the output, so nothing hand-named lands here.
+ *
+ * This is the reliable half of the test below. Vite's hash is 8 base64url
+ * characters and about a fifth of them carry no digit at all
+ * (`assets/index-DdfsWXQS.css` is a real one), so judging those by name alone
+ * would hand two assets of the same build two different policies.
+ */
+const HASHED_OUTPUT_DIRS = ["assets/", "_astro/", "_next/static/", "_nuxt/", "_app/immutable/"];
+
+/**
+ * May this object be cached forever — i.e. will its NAME change when its content
+ * does?
+ *
+ * The two mistakes are not symmetric. A false positive promises a year of
+ * immutability for a name that gets reused, and no CDN invalidation can take
+ * that promise back out of a visitor's browser; a false negative costs one
+ * conditional request. So outside the directories above the name has to look
+ * unmistakably generated — an 8+ character final segment mixing letters with
+ * digits, which covers `main.1a2b3c4d.js` at a custom path while leaving
+ * `hero-illustration.svg` (no digit) and `photo-2024.jpg` (too short) to
+ * revalidate.
+ */
+function isImmutableAsset(objectKey: string): boolean {
+  if (HASHED_OUTPUT_DIRS.some((dir) => `/${objectKey}`.includes(`/${dir}`))) return true;
+
+  const name = objectKey.slice(objectKey.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return false;
+  const stem = name.slice(0, dot);
+  const segment = stem.slice(Math.max(stem.lastIndexOf("."), stem.lastIndexOf("-")) + 1);
+  return (
+    segment.length >= 8 &&
+    /^[A-Za-z0-9_]+$/.test(segment) &&
+    /\d/.test(segment) &&
+    /[A-Za-z]/.test(segment)
+  );
+}
+
+/**
+ * `Cache-Control` for one uploaded object.
+ *
+ * HTML always revalidates: it is the document that names every hashed asset, so
+ * it is what makes a deploy visible. Everything else used to be sent as
+ * `immutable` for a year regardless of its name, which is right for a build's
+ * fingerprinted assets and wrong for `logo.png`, `style.css` or `robots.txt` —
+ * those keep their name across deploys, so the header told every browser to
+ * never ask for them again.
+ */
+export function cacheControlFor(objectKey: string): string {
+  if (objectKey.toLowerCase().endsWith(".html")) return "no-cache";
+  return isImmutableAsset(objectKey)
+    ? "public, max-age=31536000, immutable"
+    : "public, max-age=0, must-revalidate";
 }
 
 /**
@@ -368,20 +426,65 @@ export class AwsS3Adapter implements DeployAdapter {
   }
 
   /**
-   * No additional post-deploy steps for S3 static sites.
-   * Files are already uploaded and CloudFront is provisioned during provisionInfrastructure.
+   * Purge the CDN so visitors get the files this deploy just uploaded.
+   *
+   * The files land in S3 during `provisionInfrastructure`, but CloudFront keeps
+   * serving whatever each edge already cached until its TTL expires — the
+   * managed CachingOptimized policy defaults to 24 h, per object and in no
+   * particular order, so a successful deploy was invisible for up to a day with
+   * nothing in the log to explain it.
+   *
+   * The call returns when CloudFront accepts the invalidation, not when every
+   * edge has dropped its copy — the deploy deliberately does not wait for that.
+   * One `/*` path per deploy, which is also one unit against CloudFront's free
+   * monthly allowance of 1 000, where a per-file list would be hundreds.
    */
-  async runPostDeploy(_ctx: AdapterContext, _provision: ProvisionResult): Promise<void> {
-    // Static files are uploaded during provisionInfrastructure — nothing to do here
+  async runPostDeploy(ctx: AdapterContext, provision: ProvisionResult): Promise<void> {
+    // Present on a create as well as an update, so a first deploy invalidates an
+    // empty cache. Not worth branching on: the cost is one path, and the id is
+    // missing only when the stack outputs could not be read at all.
+    const distributionId = provision.outputs.DistributionId;
+    if (!distributionId) return;
+
+    try {
+      const { CloudFrontClient, CreateInvalidationCommand } = await getCloudFront();
+      const cloudfront = new CloudFrontClient({
+        region: "us-east-1",
+        credentials: toAwsCredentials(ctx.credential),
+      });
+      await cloudfront.send(
+        new CreateInvalidationCommand({
+          DistributionId: distributionId,
+          InvalidationBatch: {
+            // Must be unique per distribution, and the deployment id alone is
+            // not: a retried job re-runs this with the same id, and CloudFront
+            // answers a repeated reference by returning the FIRST invalidation
+            // without purging anything. The retry re-clones the branch, so its
+            // upload can differ from the one that was already purged.
+            CallerReference: `${ctx.deploymentId}-${Date.now()}`,
+            Paths: { Quantity: 1, Items: ["/*"] },
+          },
+        }),
+      );
+      await ctx.appendLog("✓ CloudFront cache invalidated — the new files reach visitors within a few minutes");
+    } catch (e: unknown) {
+      // Never fail a finished deploy over the purge. The site IS uploaded, and
+      // every tenant policy issued before this existed lacks the action — which
+      // is why the message names it instead of printing a bare AccessDenied.
+      const message = getErrMsg(e);
+      await ctx.appendLog(
+        /AccessDenied|not authorized/i.test(message)
+          ? "⚠ Cache not invalidated: these credentials lack cloudfront:CreateInvalidation. Until it is added, visitors keep the previous files until each CloudFront edge expires them (up to 24h). Settings → Providers shows the current policy."
+          : `⚠ Cache not invalidated: ${message}`,
+      );
+    }
   }
 
   // ── Private helpers ──────────────────────────────────────────────
 
   /**
    * Sync files from a local directory to an S3 bucket.
-   * Uploads with correct MIME types and cache headers:
-   * - HTML files: no-cache (always revalidate)
-   * - All other files: long-lived immutable cache (1 year)
+   * Uploads with the right MIME type and `Cache-Control` (see `cacheControlFor`).
    */
   private async syncFilesToS3(
     s3: S3Client,
@@ -418,10 +521,7 @@ export class AwsS3Adapter implements DeployAdapter {
       const ext = extname(file.fullPath).toLowerCase();
       const contentType = MIME_TYPES[ext] || "application/octet-stream";
 
-      const isHtml = ext === ".html";
-      const cacheControl = isHtml
-        ? "no-cache"
-        : "public, max-age=31536000, immutable";
+      const cacheControl = cacheControlFor(file.objectKey);
 
       await s3.send(
         new PutObjectCommand({

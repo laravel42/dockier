@@ -6,7 +6,7 @@ vi.mock("../../../../../lib/provider-credentials.js", () => ({
   toAwsCredentials: vi.fn(() => ({ accessKeyId: "", secretAccessKey: "" })),
 }));
 
-const { staticSiteBucketName, templateBucketName, looksLikeSpa, notFoundBehaviourFor } = await import("../aws-s3.js");
+const { staticSiteBucketName, templateBucketName, looksLikeSpa, notFoundBehaviourFor, cacheControlFor } = await import("../aws-s3.js");
 
 const ACCOUNT = "251486138355"; // 12 digits, as AWS account ids always are
 
@@ -202,5 +202,53 @@ describe("looksLikeSpa / notFoundBehaviourFor", () => {
   it("treats an output with no HTML at all as an SPA shell rather than crashing", () => {
     // Degenerate, but ensureIndexHtml runs before this so it should not happen.
     expect(looksLikeSpa(["assets/app.js"])).toBe(true);
+  });
+});
+
+describe("cacheControlFor", () => {
+  /**
+   * What a visitor is told to keep, and for how long.
+   *
+   * Every non-HTML object used to be uploaded as `max-age=31536000, immutable`
+   * whatever its name was. For a build's hashed assets that is correct; for
+   * `logo.png` or `style.css` it told browsers never to ask again, so replacing
+   * one was invisible for a year — and unlike the CloudFront cache, a browser's
+   * cannot be invalidated from our side. Hence: immutable only where the name
+   * provably changes with the content.
+   */
+  const immutable = "public, max-age=31536000, immutable";
+  const revalidate = "public, max-age=0, must-revalidate";
+
+  it("always revalidates HTML — it is what names every hashed asset", () => {
+    expect(cacheControlFor("index.html")).toBe("no-cache");
+    expect(cacheControlFor("es/editor-de-correo-online.html")).toBe("no-cache");
+    expect(cacheControlFor("Index.HTML")).toBe("no-cache");
+  });
+
+  it("caches a build's hashed output forever", () => {
+    expect(cacheControlFor("assets/index-BMiW7tC5.js")).toBe(immutable);
+    // A real Vite hash with no digit in it — only the directory says it is hashed.
+    expect(cacheControlFor("assets/index-DdfsWXQS.css")).toBe(immutable);
+    expect(cacheControlFor("_astro/preset-business.DK5tXpO4.avif")).toBe(immutable);
+    expect(cacheControlFor("_next/static/chunks/main.1a2b3c4d.js")).toBe(immutable);
+    // Hashed by name, at a path no framework convention covers.
+    expect(cacheControlFor("js/bundle.9f8e7d6c5b4a.js")).toBe(immutable);
+  });
+
+  it("revalidates anything whose name survives the next deploy", () => {
+    expect(cacheControlFor("favicon.ico")).toBe(revalidate);
+    expect(cacheControlFor("robots.txt")).toBe(revalidate);
+    expect(cacheControlFor("img/logo.png")).toBe(revalidate);
+    expect(cacheControlFor("css/style.css")).toBe(revalidate);
+    expect(cacheControlFor("sitemap-index.xml")).toBe(revalidate);
+  });
+
+  it("does not mistake a long word or a date for a content hash", () => {
+    // The expensive mistake: a year of immutability for a name the user reuses.
+    expect(cacheControlFor("img/hero-illustration.svg")).toBe(revalidate);
+    expect(cacheControlFor("downloads/presentation-slides.pdf")).toBe(revalidate);
+    expect(cacheControlFor("photo-2024.jpg")).toBe(revalidate);
+    expect(cacheControlFor("screenshot-2024-11-03.png")).toBe(revalidate);
+    expect(cacheControlFor("vendor/jquery-3.6.0.min.js")).toBe(revalidate);
   });
 });
