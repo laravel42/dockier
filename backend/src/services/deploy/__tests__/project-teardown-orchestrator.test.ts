@@ -194,6 +194,9 @@ describe("teardownProjectInfrastructure — outcome notification", () => {
       tenantId: TENANT,
       title: "Infrastructure torn down",
       message: "My App: Tore down 1 stack(s).",
+      // Carried for the fan-out's per-project channel filter, not for the
+      // in-app row: with no `kind` the metadata still stores as null.
+      metadata: { projectId: PROJECT },
     }]);
   });
 

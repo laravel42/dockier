@@ -288,6 +288,7 @@ export async function applyDeploymentWebhookUpdate(
     emitDeploySuccessNotification({
       tenantId: current.organization_id,
       deploymentId: buildId,
+      projectId: current.project_id ?? undefined,
       repo: current.repo,
       branch: current.branch,
       commitHash: current.commit_hash,
@@ -299,6 +300,7 @@ export async function applyDeploymentWebhookUpdate(
     emitDeployFailureNotification({
       tenantId: current.organization_id,
       deploymentId: buildId,
+      projectId: current.project_id ?? undefined,
       repo: current.repo,
       branch: current.branch,
       reason: payload.cfnStatus ? `Infrastructure error: ${payload.cfnStatus}` : undefined,

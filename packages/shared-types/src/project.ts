@@ -53,6 +53,19 @@ export interface ProjectSettings {
   };
   /** What the deploy wizard was set to on the last deploy. */
   deploy?: SavedDeployChoices;
+  /**
+   * Per-project notification preferences over the organization's channels.
+   *
+   * Channels belong to the organization and the fan-out notifies every enabled
+   * one, so a project can only subtract: `mutedChannels` holds the exceptions
+   * and an absent key means every channel notifies this project.
+   */
+  notifications?: {
+    /** Ids of the organization's channels this project does not notify. */
+    mutedChannels?: string[];
+    /** Extra recipient for this project's deploy failures. "" clears it. */
+    failureEmail?: string;
+  };
   /** Extensible — additional settings added by integrations or plugins. */
   [key: string]: unknown;
 }

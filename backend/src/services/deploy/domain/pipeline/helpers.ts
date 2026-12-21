@@ -71,12 +71,18 @@ function recordDeployActivity(
 export function emitDeploySuccessNotification(params: {
   tenantId: string;
   deploymentId: string;
+  /**
+   * Which project this deploy belongs to. Carried so the fan-out can apply the
+   * project's muted channels (`projects.settings.notifications`); without it the
+   * notification is treated as tenant-wide and reaches every channel.
+   */
+  projectId?: string;
   repo: string;
   branch: string;
   commitHash?: string;
   appUrl?: string;
 }): void {
-  const { tenantId, deploymentId, repo, branch, commitHash, appUrl } = params;
+  const { tenantId, deploymentId, projectId, repo, branch, commitHash, appUrl } = params;
   const message = appUrl
     ? `Deployment of ${repo} (${branch}) succeeded. App URL: ${appUrl}`
     : `Deployment of ${repo} (${branch}) succeeded.`;
@@ -92,6 +98,7 @@ export function emitDeploySuccessNotification(params: {
       commit: commitHash || undefined,
       appUrl: appUrl || undefined,
       deployId: deploymentId,
+      projectId: projectId || undefined,
     },
   });
   recordDeployActivity(tenantId, deploymentId, "deploy_completed", `Deployment of ${repo} (${branch}) completed`);
@@ -110,6 +117,8 @@ export function emitDeploySuccessNotification(params: {
 export function emitDeployFailureNotification(params: {
   tenantId: string;
   deploymentId: string;
+  /** See `emitDeploySuccessNotification`. Also what selects the project's own failure address. */
+  projectId?: string;
   repo: string;
   branch: string;
   reason?: string;
@@ -119,7 +128,7 @@ export function emitDeployFailureNotification(params: {
   /** Specific phase within the category (e.g. "clone", "docker-build", "cloudformation") */
   phase?: string;
 }): void {
-  const { tenantId, deploymentId, repo, branch, reason, commitHash, category, phase } = params;
+  const { tenantId, deploymentId, projectId, repo, branch, reason, commitHash, category, phase } = params;
 
   const prefix = category === "build"
     ? "Build failed"
@@ -143,6 +152,7 @@ export function emitDeployFailureNotification(params: {
       branch,
       commit: commitHash || undefined,
       deployId: deploymentId,
+      projectId: projectId || undefined,
       failureCategory: category || "unknown",
       failurePhase: phase || undefined,
     },

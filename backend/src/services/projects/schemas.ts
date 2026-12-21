@@ -23,6 +23,27 @@ export const projectSettingsSchema = z.object({
   healthCheckEnabled: z.boolean().optional(),
   healthCheckUrl: z.string().url().max(500).optional(),
   /**
+   * Which of the organization's notification channels this project silences,
+   * plus an address that only this project's deploy failures reach.
+   *
+   * Stored as exceptions, never as the full list: the fan-out in
+   * `notifications/domain/notifications.ts` notifies every enabled channel of
+   * the tenant, so an absent key means "everything on" and a channel added to
+   * the organization later starts notifying every project — which is what
+   * someone adding a channel expects. An inclusion list would do the opposite
+   * and would also have to be rewritten on every project when a channel is
+   * created.
+   *
+   * Channel ids, not types: a tenant can hold several Slack webhooks. A deleted
+   * and recreated channel gets a new id and therefore notifies again, which is
+   * the safe direction to fail.
+   */
+  notifications: z.object({
+    mutedChannels: z.array(z.uuid()).max(100).optional(),
+    // The empty string is how the form clears it; `undefined` means untouched.
+    failureEmail: z.union([z.email().max(254), z.literal("")]).optional(),
+  }).optional(),
+  /**
    * Docker Compose deploy configuration.
    *
    * The USER'S CHOICES live here, not in dokploy_composes: they must survive a

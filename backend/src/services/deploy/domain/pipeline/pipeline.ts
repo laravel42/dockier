@@ -131,6 +131,7 @@ export async function executePipeline(event: PipelineInput): Promise<void> {
     emitDeployFailureNotification({
       tenantId: event.tenantId,
       deploymentId,
+      projectId: event.projectId,
       repo: event.repo,
       branch: event.branch,
       reason: message,

@@ -211,6 +211,9 @@ export async function markMissedHeartbeats(now = Date.now()): Promise<number> {
       tenantId: row.organization_id,
       title: "Heartbeat missed",
       message: `Heartbeat "${row.name}" did not ping in time. Last ping: ${row.last_pinged_at}.`,
+      // For the fan-out's per-project channel filter; carries no `kind`, so the
+      // in-app row stores no metadata, as before.
+      metadata: { projectId: row.project_id },
     });
   }
   return missed;

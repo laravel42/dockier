@@ -74,3 +74,45 @@ export async function getProjectDeployConfig(projectId: string, tenantId: string
     infraGeneration,
   };
 }
+
+export interface ProjectNotificationPrefs {
+  /** Ids of the organization's channels this project does NOT notify. */
+  mutedChannels: string[];
+  /** Extra recipient for this project's deploy failures, or "" for none. */
+  failureEmail: string;
+}
+
+/**
+ * Per-project notification preferences, for the notifications fan-out.
+ *
+ * Returns null when the project cannot be read, which the caller must treat as
+ * "no preferences" and notify normally: a database hiccup must not silence a
+ * deploy failure. Same tenant-in-the-lookup rule as above.
+ */
+export async function getProjectNotificationPrefs(
+  projectId: string,
+  tenantId: string,
+): Promise<ProjectNotificationPrefs | null> {
+  if (!projectId || !tenantId) return null;
+  const { data, error } = await dbClient
+    .from("projects")
+    .select("settings")
+    .eq("id", projectId)
+    .eq("organization_id", tenantId)
+    .maybeSingle();
+
+  if (error) {
+    logger.warn({ err: error, projectId }, "[service-clients] Failed to fetch project notification prefs");
+    return null;
+  }
+  if (!data?.settings || typeof data.settings !== "object" || Array.isArray(data.settings)) return null;
+
+  const notifications = (data.settings as Record<string, unknown>).notifications;
+  if (!notifications || typeof notifications !== "object" || Array.isArray(notifications)) return null;
+
+  const { mutedChannels, failureEmail } = notifications as Record<string, unknown>;
+  return {
+    mutedChannels: Array.isArray(mutedChannels) ? mutedChannels.filter((id): id is string => typeof id === "string") : [],
+    failureEmail: typeof failureEmail === "string" ? failureEmail : "",
+  };
+}

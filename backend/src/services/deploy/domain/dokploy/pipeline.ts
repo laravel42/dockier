@@ -399,6 +399,7 @@ export async function executeDokployPipeline(event: PipelineInput): Promise<void
     emitDeploySuccessNotification({
       tenantId,
       deploymentId,
+      projectId,
       repo,
       branch,
       appUrl: deployResult.appUrl || undefined,
@@ -434,6 +435,7 @@ export async function executeDokployPipeline(event: PipelineInput): Promise<void
     emitDeployFailureNotification({
       tenantId,
       deploymentId,
+      projectId,
       repo,
       branch,
       reason: message,

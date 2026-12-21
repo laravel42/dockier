@@ -382,6 +382,9 @@ async function notifyTeardownOutcome(
     tenantId,
     title: result.status === "torn_down" ? "Infrastructure torn down" : "Infrastructure teardown incomplete",
     message: `${label}: ${result.message}`,
+    // No `kind`, so this stores no in-app metadata (unchanged). It is here for
+    // the fan-out, which honours the project's muted channels.
+    metadata: { projectId },
   });
 }
 

@@ -7,6 +7,7 @@ import { sendEmailNotification } from "./email-dispatch.js";
 import { encryptJson, decryptJson } from "../../../shared/auth/crypto.js";
 import { guardedFetch } from "../../../shared/http/guarded-fetch.js";
 import { notificationMetadataSchema, type NotificationMetadata } from "../schemas.js";
+import { getProjectNotificationPrefs } from "../../../shared/service-clients/projects.js";
 
 export const NotificationsError = createDomainErrorClass<"not_found" | "forbidden" | "bad_request" | "internal">("NotificationsError");
 export type NotificationsError = InstanceType<typeof NotificationsError>;
@@ -251,22 +252,55 @@ export interface SendNotificationParams {
   channels?: string[];
 }
 
+/**
+ * The project an event is about, or null for a tenant-wide one.
+ *
+ * Read defensively because `metadata` is CAST and not parsed at the event-bus
+ * boundary (`event-handlers.ts`), so what arrives is whatever the emitter built
+ * — including shapes the strict `notificationMetadataSchema` would reject, like
+ * the teardown notification that carries a project and no `kind`.
+ */
+function readProjectId(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== "object") return null;
+  const value = (metadata as Record<string, unknown>).projectId;
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * Is this a deploy that failed? `failureCategory` is set by
+ * `emitDeployFailureNotification` and by nothing else, so its presence is the
+ * test — a successful deploy, a scan and a teardown all lack it.
+ */
+function isDeployFailure(metadata: unknown): boolean {
+  if (!metadata || typeof metadata !== "object") return false;
+  return typeof (metadata as Record<string, unknown>).failureCategory === "string";
+}
+
 export async function sendNotification(params: SendNotificationParams): Promise<{ sent: number }> {
   const { tenantId, title, message, metadata, channels: filterChannels } = params;
   if (!tenantId) throw new NotificationsError("Tenant ID is required", "bad_request");
 
   await ensureDefaultInAppChannel(tenantId);
 
+  // Per-project preferences, when the event named a project. A null read (the
+  // project is gone, the query failed) deliberately means "no preferences": a
+  // database hiccup must not silence a deploy failure.
+  const projectId = readProjectId(metadata);
+  const prefs = projectId ? await getProjectNotificationPrefs(projectId, tenantId) : null;
+  const muted = new Set(prefs?.mutedChannels ?? []);
+
   const { data: inAppChannel, error: inAppError } = await dbClient
     .from("notification_channels")
-    .select("enabled")
+    .select("id,enabled")
     .eq("organization_id", tenantId)
     .eq("type", IN_APP_CHANNEL_TYPE)
     .maybeSingle();
   throwOnError(inAppError, NotificationsError, { internalMsg: "Failed to look up in-app channel" });
 
   const inAppEnabled = inAppChannel?.enabled ?? false;
-  const wantsInApp = !filterChannels || filterChannels.includes(IN_APP_CHANNEL_TYPE);
+  const wantsInApp =
+    (!filterChannels || filterChannels.includes(IN_APP_CHANNEL_TYPE)) &&
+    !(inAppChannel && muted.has(inAppChannel.id));
 
   if (inAppEnabled && wantsInApp) {
     await insertInAppNotification({ tenantId, title, message, metadata });
@@ -284,6 +318,7 @@ export async function sendNotification(params: SendNotificationParams): Promise<
   // 3. Dispatch external notifications concurrently with timeouts
   const sendPromises = channels.map(async (channel) => {
     if (filterChannels && !filterChannels.includes(channel.type)) return false;
+    if (muted.has(channel.id)) return false;
     const config = readChannelConfig(channel.config);
     try {
       if (channel.type === "slack" && config.webhookUrl) {
@@ -303,7 +338,20 @@ export async function sendNotification(params: SendNotificationParams): Promise<
     return false;
   });
   const results = await Promise.all(sendPromises);
-  const sent = results.filter(Boolean).length + (inAppEnabled && wantsInApp ? 1 : 0);
+
+  // An address only this project's deploy failures reach. Deliberately not a
+  // channel: a channel's recipient is organization-wide, so "mail whoever owns
+  // THIS project" cannot be expressed by one without muting it everywhere else.
+  let extraSent = 0;
+  if (prefs?.failureEmail && isDeployFailure(metadata)) {
+    try {
+      if (await sendEmailNotification({ to: prefs.failureEmail, title, message })) extraSent += 1;
+    } catch {
+      // Same rule as a channel: one bad recipient must not fail the dispatch.
+    }
+  }
+
+  const sent = results.filter(Boolean).length + (inAppEnabled && wantsInApp ? 1 : 0) + extraSent;
 
   return { sent };
 }

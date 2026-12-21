@@ -43,7 +43,9 @@ export default function ProjectSettingsTab({ project, section, analysis, onProje
       {section === "wordpress" && (
         <WordPressSection project={project} canManage={canManage} />
       )}
-      {section === "notifications" && <NotificationsSection canManage={canManage} />}
+      {section === "notifications" && (
+        <NotificationsSection project={project} canManage={canManage} onProjectUpdate={onProjectUpdate} />
+      )}
     </div>
   );
 }

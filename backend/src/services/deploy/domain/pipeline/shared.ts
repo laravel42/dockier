@@ -348,6 +348,7 @@ export async function finalizeDeploy(ctx: {
   emitDeploySuccessNotification({
     tenantId: ctx.event.tenantId,
     deploymentId: ctx.deploymentId,
+    projectId: ctx.event.projectId,
     repo: ctx.event.repo,
     branch: ctx.event.branch,
     commitHash: ctx.commitHash,
