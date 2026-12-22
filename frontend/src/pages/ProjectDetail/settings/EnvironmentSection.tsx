@@ -1,15 +1,12 @@
-import { useState } from "react";
 import { envApi } from "@/services/env";
 import type { Project } from "@/types";
 import { useRevealableEditor } from "@/hooks/useRevealableEditor";
 import Spinner from "@/components/Spinner";
 import Button from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import CodeEditor from "@/components/CodeEditor";
 import { EyeIcon } from "lucide-react";
-import { SectionTitle, SettingsRow } from "./shared";
+import { SectionTitle } from "./shared";
 import SettingsCard from "./SettingsCard";
-import ToggleSwitch from "@/components/ui/ToggleSwitch";
 
 interface Props {
   project: Project;
@@ -17,10 +14,6 @@ interface Props {
 }
 
 export default function EnvironmentSection({ project, canManage }: Props) {
-  const [cacheEnabled, setCacheEnabled] = useState(true);
-  const [queuesEnabled, setQueuesEnabled] = useState(true);
-  const [encryptionKey, setEncryptionKey] = useState("");
-
   const {
     content, setContent, loading, revealed, hasChanges,
     saving, saved, handleReveal, handleSave, reset,
@@ -41,7 +34,7 @@ export default function EnvironmentSection({ project, canManage }: Props) {
     <div className="flex flex-col gap-6">
       <SectionTitle
         title="Environment"
-        description="Below you may edit the .env file for your application, which is a standard default environment file typically loaded by applications. If the application is uninstalled, the environment file will also be removed."
+        description="The variables your application is deployed with. Dockier stores them and writes them into the deploy, so a change takes effect on the next one."
       />
 
       <SettingsCard padded>
@@ -100,37 +93,6 @@ export default function EnvironmentSection({ project, canManage }: Props) {
         )}
       </SettingsCard>
 
-      <SettingsCard>
-        <SettingsRow label="Cache" description="Run cache clearing commands after updating environment variables." border={false}>
-          <ToggleSwitch checked={cacheEnabled} onChange={setCacheEnabled} disabled={!canManage} />
-        </SettingsRow>
-      </SettingsCard>
-
-      <SettingsCard>
-        <SettingsRow label="Queues" description="Restart queue workers (and Horizon, if running) after updating environment variables." border={false}>
-          <ToggleSwitch checked={queuesEnabled} onChange={setQueuesEnabled} disabled={!canManage} />
-        </SettingsRow>
-      </SettingsCard>
-
-      <SettingsCard padded>
-        <div className="mb-3">
-          <p className="text-sm font-semibold text-text">Encrypted environment files</p>
-          <p className="text-xs/relaxed text-text-muted mt-0.5">
-            If you wish to decrypt an environment file during deployment, you may set the value of the{" "}
-            <code className="rounded border border-border/50 bg-background px-1 py-0.5 text-xs font-mono text-primary-500">
-              APP_ENV_ENCRYPTION_KEY
-            </code>{" "}
-            environment variable by providing your encryption key below.
-          </p>
-        </div>
-        <Input
-          type="text"
-          value={encryptionKey}
-          onChange={(e) => setEncryptionKey(e.target.value)}
-          disabled={!canManage}
-          placeholder="Enter encryption key"
-        />
-      </SettingsCard>
     </div>
   );
 }
