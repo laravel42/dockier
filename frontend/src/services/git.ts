@@ -44,7 +44,7 @@ export const gitApi = {
   deleteConnection: (connectionId: string) =>
     request<{ success: true }>(`/git/connections/${connectionId}`, { method: "DELETE" }),
 
-  updateConnection: (connectionId: string, data: { label: string; personalToken?: string }) =>
+  updateConnection: (connectionId: string, data: { label: string; personalToken?: string; endpoint?: string }) =>
     request<{ success: true }>(`/git/connections/${connectionId}`, { method: "PUT", body: JSON.stringify({ connectionId, ...data }) }),
 
   /**

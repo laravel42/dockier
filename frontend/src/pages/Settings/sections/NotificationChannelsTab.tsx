@@ -70,13 +70,29 @@ export default function NotificationChannelsTab() {
   const openEditChannel = (ch: (typeof channelList)[number]) => {
     setEditingChannel(ch);
     setEditEnabled(ch.enabled);
-    setEditConfigValue(ch.type === "email" ? ch.config.email || "" : ch.type === "slack" ? ch.config.webhookUrl || "" : ch.type === "webhook" ? ch.config.url || "" : "");
+    // Left blank on purpose: the list returns the config MASKED
+    // (hooks.slack.com/•••), so seeding the field with it and submitting would
+    // store the mask as the URL. Blank means "keep the current value", like the
+    // credential fields in the provider modal.
+    setEditConfigValue("");
   };
+
+  /** What the masked current value looks like, for the placeholder. */
+  const maskedConfigValue = (ch: { type: string; config: Record<string, string> }) =>
+    ch.type === "email" ? ch.config.email || "" : ch.type === "slack" ? ch.config.webhookUrl || "" : ch.type === "webhook" ? ch.config.url || "" : "";
 
   const handleEditChannelSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingChannel) return;
     try {
+      const value = editConfigValue.trim();
+      if (value && editingChannel.type !== "in_app") {
+        const config: Record<string, string> = {};
+        if (editingChannel.type === "email") config.email = value;
+        else if (editingChannel.type === "slack") config.webhookUrl = value;
+        else if (editingChannel.type === "webhook") config.url = value;
+        await notificationsApi.updateChannel(editingChannel.id, config);
+      }
       if (editingChannel.enabled !== editEnabled) {
         await notificationsApi.toggleChannel(editingChannel.id, editEnabled);
         if (editingChannel.type === "in_app") {
@@ -191,7 +207,15 @@ export default function NotificationChannelsTab() {
                 <h3 className="text-sm font-semibold text-text">Configuration</h3>
                 <div>
                   <label htmlFor="edit-ch-config" className={`${labelCls} mb-1.5`}>{configLabel[editingChannel.type]}</label>
-                  <Input id="edit-ch-config" type="text" value={editConfigValue} onChange={(e) => setEditConfigValue(e.target.value)} required />
+                  <Input
+                    id="edit-ch-config"
+                    type="text"
+                    value={editConfigValue}
+                    onChange={(e) => setEditConfigValue(e.target.value)}
+                    placeholder={maskedConfigValue(editingChannel) || undefined}
+                    autoComplete="off"
+                  />
+                  <p className="mt-1 text-xs text-text-muted">Leave blank to keep the current value.</p>
                 </div>
               </div>
             )}

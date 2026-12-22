@@ -82,6 +82,11 @@ export interface AdapterContext {
    * Only consulted when there is no `priorStaticBucket` to reuse.
    */
   infraGeneration?: number;
+  /**
+   * Repo-relative subdirectory holding the application, for a monorepo. Already
+   * normalized (`normalizeRootDirectory`); "" or absent means the repo root.
+   */
+  rootDirectory?: string;
   shortId: string;
   region: string;
   repoDir: string;

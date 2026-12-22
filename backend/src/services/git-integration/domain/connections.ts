@@ -159,10 +159,17 @@ export interface UpdateConnectionParams {
   tenantId: string;
   label: string;
   personalToken?: string;
+  /**
+   * Base URL of a self-hosted instance. Editable because the alternative is
+   * deleting the connection and adding it again, and `deleteConnection` has no
+   * in-use check — every project that names this connection would be left
+   * pointing at an id that no longer exists.
+   */
+  endpoint?: string;
 }
 
 export async function updateConnection(params: UpdateConnectionParams) {
-  const { connectionId, tenantId, label, personalToken } = params;
+  const { connectionId, tenantId, label, personalToken, endpoint } = params;
   const conn = await getConnectionRowForTenant(connectionId, tenantId);
 
   const updates: Database["public"]["Tables"]["git_connections"]["Update"] = { label };
@@ -171,6 +178,8 @@ export async function updateConnection(params: UpdateConnectionParams) {
     // Blank the plaintext column so a rotated token is not left behind in the clear.
     updates.personal_token = "";
   }
+  // Undefined means "not submitted"; an empty string clears a wrongly-set endpoint.
+  if (endpoint !== undefined) updates.endpoint = endpoint;
 
   const { error } = await dbClient.from("git_connections").update(updates).eq("id", connectionId).eq("organization_id", tenantId);
   throwOnError(error, GitIntegrationError, {
@@ -183,7 +192,7 @@ export async function updateConnection(params: UpdateConnectionParams) {
     provider: conn.provider,
     label,
     repoUrl: conn.repo_url ?? "",
-    endpoint: conn.endpoint ?? "",
+    endpoint: endpoint ?? conn.endpoint ?? "",
     createdAt: conn.created_at,
   };
 }

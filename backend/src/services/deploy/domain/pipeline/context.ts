@@ -1,3 +1,4 @@
+import { join } from "node:path";
 /**
  * Typed pipeline context accumulated across deploy stages.
  *
@@ -52,6 +53,18 @@ export class PipelineContext {
   healthCheckUrl = "";
   /** Times this project's infrastructure has been released. See staticSiteBucketName. */
   infraGeneration = 1;
+  /** Repo-relative subdirectory holding the app; "" means the repo root. */
+  rootDirectory = "";
+
+  /**
+   * Where the application lives inside the clone: the repo root, or the
+   * subdirectory a monorepo project set. Analysis and the image build work from
+   * here; `repoDir` stays the clone root, which is what log paths and cleanup
+   * use.
+   */
+  get appDir(): string {
+    return this.rootDirectory ? join(this.repoDir, this.rootDirectory) : this.repoDir;
+  }
   /**
    * Infra recorded by this project's last successful deployment, when there is
    * one. Read so a redeploy acts on the resources the project already owns

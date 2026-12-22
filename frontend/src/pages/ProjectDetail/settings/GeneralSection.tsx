@@ -34,7 +34,7 @@ interface Props {
 
 export default function GeneralSection({ project, analysis, canManage, onProjectUpdate, onInfraRefresh }: Props) {
   const fid = useId();
-  const [name] = useState(project.name);
+  const [rootDirectory, setRootDirectory] = useState(project.settings?.rootDirectory ?? "");
   const [noteValue, setNoteValue] = useState(project.settings?.notes ?? "");
   const [showGitModal, setShowGitModal] = useState(false);
 
@@ -48,13 +48,21 @@ export default function GeneralSection({ project, analysis, canManage, onProject
     handleTeardown, openTeardownModal, closeTeardownModal,
   } = useInfraTeardown(project.id, project.infraState ?? "none", onInfraRefresh);
 
-  const { saving, saved, save: handleSave } = useSaveAction(
+  const storedRootDirectory = project.settings?.rootDirectory ?? "";
+  const rootDirectoryChanged = rootDirectory.trim() !== storedRootDirectory;
+
+  const { saving, save: handleSave } = useSaveAction(
     async () => {
-      const updated = await projectsApi.update(project.id, { name });
+      const updated = await projectsApi.update(project.id, {
+        settings: { rootDirectory: rootDirectory.trim() },
+      });
       onProjectUpdate?.(updated);
     },
-    { errorFallback: "Failed to save project" },
+    { errorFallback: "Failed to save the root directory" },
   );
+
+  /** What the root directory is relative to, shown as the input's prefix. */
+  const repoLabel = (project.repository || "").replace(/\.git$/, "").split("/").pop() || "repository";
 
   const { saving: savingNote, save: handleSaveNote } = useSaveAction(
     async () => {
@@ -159,43 +167,37 @@ export default function GeneralSection({ project, analysis, canManage, onProject
       {/* Directories card */}
       <SettingsCard padded>
         <div className="mb-4">
-          <p className="text-sm font-semibold text-text">Directories</p>
+          <label className="text-sm font-semibold text-text" htmlFor={`${fid}-root-directory`}>Root directory</label>
           <p className="text-xs text-text-muted mt-0.5">
-            Configure your project's directory settings. If you have queue workers, background processes or scheduled jobs configured, you will need to re-create them after updating.
+            The subdirectory of the repository holding this application, for a monorepo. Leave empty to build from the repository root.
           </p>
         </div>
 
-        <div className="flex flex-col gap-4">
-          <div>
-            <label className={cn(labelCls, "mb-1 text-xs")} htmlFor={`${fid}-root-directory`}>Root directory</label>
-            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-0">
-              <span className="inline-flex h-9 items-center overflow-hidden rounded-md border border-border bg-secondary-50/50 px-3 text-xs text-text-muted font-mono text-nowrap sm:rounded-r-none sm:border-r-0">
-                /home/dockier/{project.name}/
-              </span>
-              <Input id={`${fid}-root-directory`}
-                type="text"
-                defaultValue=""
-                disabled={!canManage}
-                className="grow w-full h-9 text-xs font-mono sm:w-20 sm:rounded-l-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className={cn(labelCls, "mb-1 text-xs")} htmlFor={`${fid}-web-directory`}>Web directory</label>
-            <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-0">
-              <span className="inline-flex h-9 items-center overflow-hidden rounded-md border border-border bg-secondary-50/50 px-3 text-xs text-text-muted font-mono text-nowrap sm:rounded-r-none sm:border-r-0">
-                /home/dockier/{project.name}/
-              </span>
-              <Input id={`${fid}-web-directory`}
-                type="text"
-                defaultValue="current/public"
-                disabled={!canManage}
-                className="grow w-full h-9 text-xs font-mono sm:w-36 sm:rounded-l-none"
-              />
-            </div>
-          </div>
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-0">
+          <span className="inline-flex h-9 items-center rounded-md border border-border bg-secondary-50/50 px-3 text-xs text-text-muted font-mono text-nowrap sm:rounded-r-none sm:border-r-0">
+            {repoLabel}/
+          </span>
+          <Input id={`${fid}-root-directory`}
+            type="text"
+            value={rootDirectory}
+            onChange={(e) => setRootDirectory(e.target.value)}
+            disabled={!canManage}
+            placeholder="apps/web"
+            maxLength={500}
+            className="grow w-full h-9 text-xs font-mono sm:rounded-l-none"
+          />
         </div>
+
+        {canManage && rootDirectoryChanged && (
+          <div className="mt-2 flex items-center justify-end gap-3">
+            <Button variant="ghost" size="sm" onClick={() => setRootDirectory(storedRootDirectory)}>
+              Reset
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => void handleSave()} loading={saving}>
+              Save
+            </Button>
+          </div>
+        )}
       </SettingsCard>
 
       {/* Git card */}
@@ -298,16 +300,6 @@ export default function GeneralSection({ project, analysis, canManage, onProject
         message="This destroys all cloud resources for this project. Your project and deployment history are kept, and re-deploying will recreate the infrastructure. Continue?"
         confirmLabel="Tear down"
       />
-
-      {/* Save floating */}
-      {canManage && name !== project.name && (
-        <div className="flex items-center gap-3">
-          <Button variant="primary" onClick={handleSave} loading={saving}>
-            Save changes
-          </Button>
-          {saved && <span className="text-xs text-success-500 font-medium">Saved</span>}
-        </div>
-      )}
 
       {/* Delete modal */}
       <Modal open={showDeleteModal} onClose={closeDeleteModal} title="Delete project">

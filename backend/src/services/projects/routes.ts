@@ -159,7 +159,9 @@ export async function registerProjectsRoutes(app: FastifyInstance) {
         summary: "Update project",
         params: z.object({ projectId: z.uuid() }),
         body: z.object({
-          name: z.string().optional(),
+          // min(1) like the create route, which always had it: an empty name
+          // leaves a project nothing in the product can refer to.
+          name: z.string().min(1).optional(),
           repository: z.string().optional(),
           branch: z.string().optional(),
           connectionId: z.string().optional(),

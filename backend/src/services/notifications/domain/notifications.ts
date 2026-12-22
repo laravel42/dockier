@@ -207,6 +207,59 @@ export async function listChannels(tenantId: string) {
   }));
 }
 
+export interface UpdateChannelConfigParams {
+  channelId: string;
+  tenantId: string;
+  config: Record<string, string>;
+}
+
+/**
+ * Replace a channel's configuration — a rotated Slack webhook URL, a new
+ * address.
+ *
+ * The type is deliberately not updatable: it decides the shape of the config,
+ * and `UNIQUE (organization_id, type)` allows one channel of each type per
+ * organization, so changing it would be a different channel. That same
+ * constraint is why this exists at all: a replacement cannot be created
+ * alongside the old one, so without an update the only way to change a URL is
+ * to delete and recreate — which gives the channel a new id, and the per-project
+ * mute lists in `projects.settings.notifications` are keyed by id, so every
+ * project's preference for it would be silently dropped.
+ */
+export async function updateChannelConfig(params: UpdateChannelConfigParams) {
+  const { channelId, tenantId, config } = params;
+
+  const { data: row, error: lookupError } = await dbClient
+    .from("notification_channels")
+    .select("id,type,enabled,created_at")
+    .eq("id", channelId)
+    .eq("organization_id", tenantId)
+    .maybeSingle();
+  throwOnError(lookupError, NotificationsError, { internalMsg: "Failed to look up channel" });
+  if (!row) throw new NotificationsError("Channel not found", "not_found");
+
+  const type = row.type as ChannelType;
+  if (type === IN_APP_CHANNEL_TYPE) {
+    throw new NotificationsError("The in-app channel has no configuration", "bad_request");
+  }
+  assertValidChannelConfig(type, config);
+
+  const { error } = await dbClient
+    .from("notification_channels")
+    .update({ config: encryptJson(config) })
+    .eq("id", channelId)
+    .eq("organization_id", tenantId);
+  throwOnError(error, NotificationsError, { internalMsg: "Failed to update channel" });
+
+  return {
+    id: row.id,
+    type,
+    config: maskChannelConfig(config),
+    enabled: row.enabled,
+    createdAt: row.created_at,
+  };
+}
+
 export async function toggleChannel(channelId: string, tenantId: string, enabled: boolean) {
   const { data, error } = await dbClient
     .from("notification_channels")

@@ -117,6 +117,7 @@ export async function stageLoadProjectContext(ctx: PipelineContext): Promise<voi
   ctx.healthCheckEnabled = result.healthCheckEnabled;
   ctx.healthCheckUrl = result.healthCheckUrl;
   ctx.infraGeneration = result.infraGeneration;
+  ctx.rootDirectory = result.rootDirectory;
 
   // What the project already owns, so provision updates those resources rather
   // than deriving new names from the current repo name (see ctx.stackName).
@@ -133,7 +134,7 @@ export async function stageLoadProjectContext(ctx: PipelineContext): Promise<voi
 
 export async function stageAnalyze(ctx: PipelineContext): Promise<void> {
   const { repoConfig } = await analyzeAndGenerate({
-    repoDir: ctx.repoDir,
+    repoDir: ctx.appDir,
     logger: ctx.logger,
     skipExistingDockerfile: ctx.event.useRepoDockerfile === true,
     knownPlatform: ctx.knownPlatform,
@@ -177,7 +178,7 @@ export async function stageBuild(ctx: PipelineContext): Promise<void> {
     repoName: ctx.repoName,
     shortId: ctx.shortId,
     region: ctx.region,
-    repoDir: ctx.repoDir,
+    repoDir: ctx.appDir,
     workDir: ctx.workDir,
     commitHash: ctx.commitHash,
     repoConfig: ctx.repoConfig,
@@ -221,6 +222,7 @@ export async function stageProvision(ctx: PipelineContext): Promise<void> {
     stackName: ctx.stackName,
     priorStaticBucket: ctx.priorInfra?.staticBucket,
     infraGeneration: ctx.infraGeneration,
+    rootDirectory: ctx.rootDirectory,
   });
   ctx.adapterCtx = adapterCtx;
 

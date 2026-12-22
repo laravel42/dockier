@@ -1,4 +1,5 @@
 import { join, extname } from "node:path";
+import { existsSync } from "node:fs";
 import { readdir, stat, readFile } from "node:fs/promises";
 import type { S3Client } from "@aws-sdk/client-s3";
 import { getS3, getCfn, getCloudFront } from "../../../../lib/aws-sdk.js";
@@ -249,6 +250,12 @@ export class AwsS3Adapter implements DeployAdapter {
       throw new Error("AWS credentials not configured on provider.");
     }
 
+    // Where the application actually lives inside the clone. Everything that
+    // reads the repository — install, build, output detection — works from here,
+    // while `repoDir` stays the clone root for log paths. Already normalized by
+    // the service client, so it cannot climb out of the clone.
+    const appDir = ctx.rootDirectory ? join(repoDir, ctx.rootDirectory) : repoDir;
+
     // 1. Get AWS account ID via STS
     await appendLog("── AWS S3 Static Site Deploy ──────");
     const accountId = await getAwsAccountId(region, credentials);
@@ -259,24 +266,34 @@ export class AwsS3Adapter implements DeployAdapter {
 
     // 2. Build the static site locally
     await appendLog(`${stageMarker(NATIVE_STAGE.BUILD_SITE)} ── Build Static Site ──────────────`);
+    if (appDir !== repoDir) {
+      await appendLog(`ℹ Building from ${ctx.rootDirectory}/ inside the repository`);
+    }
     const blockReason = getStaticDeployBlockReason({
       detectedStack: ctx.detectedStack,
       techStack: ctx.event.techStack || [],
-      hasPayload: hasPayloadCms(repoDir),
+      hasPayload: hasPayloadCms(appDir),
     });
     if (blockReason) {
       throw new Error(blockReason);
     }
 
     const packageManager = ("packageManager" in ctx.detectedStack ? ctx.detectedStack.packageManager : null) || "npm";
-    await installDeps({ repoDir, packageManager, runCmd: ctx.runCmd, appendLog });
-    const buildOk = await buildSite({ repoDir, techStack: ctx.event.techStack || [], runCmd: ctx.runCmd, appendLog, packageManager });
+    // Install where the manifest is, build where the app is. A workspace
+    // monorepo keeps its lockfile at the repository root and `pnpm install`
+    // from a package inside it refuses to run; a repository that only carries a
+    // package.json inside the subdirectory has to install there instead.
+    // Installing at the root also keeps `handOverBuildDir` chowning the whole
+    // clone to the unprivileged build account, as it does for every other repo.
+    const installDir = appDir !== repoDir && !existsSync(join(repoDir, "package.json")) ? appDir : repoDir;
+    await installDeps({ repoDir: installDir, packageManager, runCmd: ctx.runCmd, appendLog });
+    const buildOk = await buildSite({ repoDir: appDir, techStack: ctx.event.techStack || [], runCmd: ctx.runCmd, appendLog, packageManager });
     if (!buildOk) {
       throw new Error("Static site build failed. Fix build errors before deploying to S3.");
     }
 
     // 3. Identify the output directory
-    const uploadDir = findOutputDir(repoDir);
+    const uploadDir = findOutputDir(appDir);
     await appendLog(`ℹ Build output: ${uploadDir.replace(repoDir, ".")}`);
 
     const hasIndex = await ensureIndexHtml(uploadDir, appendLog);

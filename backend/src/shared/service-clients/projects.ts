@@ -8,6 +8,7 @@
 
 import { dbClient } from "../database/client.js";
 import { logger } from "../logger.js";
+import { normalizeRootDirectory } from "../../services/deploy/domain/root-directory.js";
 
 export interface ProjectDeployConfig {
   platform: string;
@@ -21,6 +22,13 @@ export interface ProjectDeployConfig {
    * `staticSiteBucketName`. Absent or unparseable means 1.
    */
   infraGeneration: number;
+  /**
+   * Repo-relative subdirectory holding the application, for a monorepo.
+   * Normalized here rather than at each consumer, because it is user input
+   * that ends up in a filesystem path and in Dokploy's git build path; ""
+   * means the repository root.
+   */
+  rootDirectory: string;
 }
 
 /**
@@ -57,6 +65,7 @@ export async function getProjectDeployConfig(projectId: string, tenantId: string
   let healthCheckEnabled = false;
   let healthCheckUrl = "";
   let infraGeneration = 1;
+  let rootDirectory = "";
   if (data.settings && typeof data.settings === "object" && !Array.isArray(data.settings)) {
     const settings = data.settings as Record<string, unknown>;
     deployScript = settings.deployScript as string ?? "";
@@ -64,6 +73,7 @@ export async function getProjectDeployConfig(projectId: string, tenantId: string
     healthCheckUrl = settings.healthCheckUrl as string ?? "";
     const generation = Number(settings.infraGeneration);
     if (Number.isInteger(generation) && generation > 1) infraGeneration = generation;
+    rootDirectory = normalizeRootDirectory(settings.rootDirectory as string | undefined);
   }
 
   return {
@@ -72,6 +82,7 @@ export async function getProjectDeployConfig(projectId: string, tenantId: string
     healthCheckEnabled,
     healthCheckUrl,
     infraGeneration,
+    rootDirectory,
   };
 }
 

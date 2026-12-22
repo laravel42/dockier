@@ -33,9 +33,20 @@ export async function stageSyncGit(params: {
   gitConnectionId: string;
   repo: string;
   branch: string;
+  /**
+   * Repo-relative subdirectory holding the app, for a monorepo — Dokploy's
+   * `customGitBuildPath`, which is what its builder runs in. Normalized by the
+   * caller; "" means the repository root.
+   *
+   * The compose pipeline deliberately does not pass it: a stack already names
+   * its file with `compose.path`, and each service's `build.context` resolves
+   * relative to that file's directory, so a build path would apply twice.
+   */
+  rootDirectory?: string;
   log: (line: string) => Promise<void>;
 }): Promise<SyncGitResult> {
   const { gitConnectionId, repo, branch, log } = params;
+  const buildPath = params.rootDirectory ? `/${params.rootDirectory}` : "/";
 
   await log("[stage:sync-git] Loading git connection credentials...");
 
@@ -70,7 +81,7 @@ export async function stageSyncGit(params: {
       params: {
         customGitUrl: cloneUrl,
         customGitBranch: branch,
-        customGitBuildPath: "/",
+        customGitBuildPath: buildPath,
         enableSubmodules: false,
         watchPaths: [],
       },
@@ -96,7 +107,7 @@ export async function stageSyncGit(params: {
       params: {
         customGitUrl: cloneUrl,
         customGitBranch: branch,
-        customGitBuildPath: "/",
+        customGitBuildPath: buildPath,
         enableSubmodules: false,
         // Dokploy's saveGitProvider requires watchPaths (non-optional). Empty
         // means "no path-scoped auto-deploy filter" — send [] rather than
@@ -118,7 +129,7 @@ export async function stageSyncGit(params: {
       params: {
         customGitUrl: cloneUrl,
         customGitBranch: branch,
-        customGitBuildPath: "/",
+        customGitBuildPath: buildPath,
         enableSubmodules: false,
         watchPaths: [],
       },

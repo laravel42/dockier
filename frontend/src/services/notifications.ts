@@ -23,6 +23,12 @@ export const notificationsApi = {
       body: JSON.stringify(data),
     }),
 
+  /** Replace a channel's configuration (rotated webhook URL, new address). The type cannot change. */
+  updateChannel: (channelId: string, config: Record<string, string>) =>
+    request<{ id: string; type: string; config: Record<string, string>; enabled: boolean }>(
+      `/notifications/channels/${channelId}`,
+      { method: "PUT", body: JSON.stringify({ config }) },
+    ),
   toggleChannel: (channelId: string, enabled: boolean) =>
     request<{ success: true }>(`/notifications/channels/${channelId}/toggle`, {
       method: "PUT",

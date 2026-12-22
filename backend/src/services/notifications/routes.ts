@@ -13,6 +13,7 @@ import { successResponseSchema, paginationQuerySchema, paginatedResponse } from 
 import {
   createChannel,
   listChannels,
+  updateChannelConfig,
   toggleChannel,
   deleteChannel,
   listNotifications,
@@ -64,6 +65,27 @@ export async function registerNotificationsRoutes(app: FastifyInstance) {
     },
   );
 
+  typed.put(
+    "/notifications/channels/:channelId",
+    {
+      preHandler: app.requirePermission(PERMISSIONS.NOTIFICATION_MANAGE),
+      schema: {
+        tags: ["notifications"],
+        summary: "Update a channel's configuration",
+        params: z.object({ channelId: z.uuid() }),
+        body: z.object({ config: z.record(z.string(), z.string()) }),
+        response: { 200: channelSchema },
+      },
+    },
+    async (request) => {
+      const auth = getAuth(request);
+      return await updateChannelConfig({
+        channelId: request.params.channelId,
+        tenantId: auth.tenantId,
+        config: request.body.config,
+      });
+    },
+  );
   typed.put(
     "/notifications/channels/:channelId/toggle",
     {

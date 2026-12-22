@@ -110,7 +110,14 @@ export async function registerConnectionRoutes(app: FastifyInstance) {
         tags: ["git-integration"],
         summary: "Update git connection",
         params: connectionIdParamsSchema,
-        body: z.object({ label: z.string().min(1).max(100), personalToken: z.string().max(500).optional() }),
+        body: z.object({
+          label: z.string().min(1).max(100),
+          personalToken: z.string().max(500).optional(),
+          // Same loose shape as the create route, which has always taken the
+          // base URL as a plain string: outbound calls are guarded at the call
+          // site by `guardedFetch`, not by this schema.
+          endpoint: z.string().max(500).optional(),
+        }),
         response: { 200: connectionSchema },
       },
     },
@@ -121,6 +128,7 @@ export async function registerConnectionRoutes(app: FastifyInstance) {
         tenantId: auth.tenantId,
         label: request.body.label,
         personalToken: request.body.personalToken,
+        endpoint: request.body.endpoint,
       });
     },
   );

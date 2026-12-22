@@ -55,7 +55,6 @@ export default function ProvidersTab() {
   const [showForm, setShowForm] = useState(false);
   const [editingProvider, setEditingProvider] = useState<{ id: string; provider: string; label: string; createdAt?: string } | null>(null);
   const [editForm, setEditForm] = useState<CredentialForm>(EMPTY_FORM);
-  const [editEnabled, setEditEnabled] = useState(true);
   const [addProviderKind, setAddProviderKind] = useState<ProviderKind>("aws");
   /** Add flow: pick the provider, then fill in its credentials. */
   const [addStep, setAddStep] = useState<"provider" | "credentials">("provider");
@@ -107,7 +106,6 @@ export default function ProvidersTab() {
   const openEdit = (p: (typeof providerList)[number]) => {
     setEditingProvider({ id: p.id, provider: p.provider, label: p.label, createdAt: p.createdAt });
     setEditForm({ ...EMPTY_FORM, label: p.label });
-    setEditEnabled(true);
     setShowSecret(false);
   };
 
@@ -259,15 +257,9 @@ export default function ProvidersTab() {
               <MetadataBar
                 items={[
                   { label: "Added", value: editingProvider.createdAt ? new Date(editingProvider.createdAt).toLocaleDateString() : "—" },
-                  { label: "Status", value: <span className={editEnabled ? "text-success-500" : "text-text-muted"}>{editEnabled ? "Connected" : "Disabled"}</span> },
+
                   { label: "Provider", value: <span className="capitalize">{editingProvider.provider}</span> },
                 ]}
-                action={
-                  <button id="edit-provider-enabled" type="button" onClick={() => setEditEnabled(!editEnabled)}
-                    className={`px-4 py-1.5 rounded-(--radius-btn) text-xs font-medium transition-colors ${editEnabled ? "bg-secondary-200 text-secondary-800 hover:bg-secondary-300" : "bg-primary-500 text-primary-foreground hover:bg-primary-600"}`}>
-                    {editEnabled ? "Disable" : "Enable"}
-                  </button>
-                }
               />
 
               {/* Configuration */}

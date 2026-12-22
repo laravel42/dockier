@@ -75,6 +75,8 @@ export default function SourceControlTab() {
       await gitApi.updateConnection(editingConn.id, {
         label: editForm.label,
         ...(editForm.personalToken ? { personalToken: editForm.personalToken } : {}),
+        // Sent whenever it changed, including to "", which clears a wrong one.
+        ...(editForm.endpoint !== (editingConn.endpoint || "") ? { endpoint: editForm.endpoint } : {}),
       });
       setEditingConn(null); reload();
     } catch (err) {

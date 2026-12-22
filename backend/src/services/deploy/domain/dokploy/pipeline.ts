@@ -30,6 +30,7 @@ import { getErrDetail } from "../../../../shared/utils/error-message.js";
 import { deleteDatabaseMappings } from "./mappings.js";
 import { stageEnsureProject } from "./stages/ensure-project.js";
 import { stageSyncGit } from "./stages/sync-git.js";
+import { getProjectDeployConfig } from "../../../../shared/service-clients/projects.js";
 import { stageProvisionServer } from "./stages/provision-server.js";
 import { stageProvisionDatabases } from "./stages/provision-databases.js";
 import { stageConfigureApp, phpBuildBlockReason } from "./stages/configure-app.js";
@@ -144,9 +145,18 @@ export async function executeDokployPipeline(event: PipelineInput): Promise<void
     });
     await checkpoint();
 
+    // Where the application lives inside the repository, for a monorepo. Read
+    // here because the git stage needs it and this pipeline loads no project
+    // settings of its own; an unreadable project means the repository root,
+    // which is what every deploy did before the field existed.
+    const rootDirectory = projectId
+      ? (await getProjectDeployConfig(projectId, tenantId))?.rootDirectory ?? ""
+      : "";
+    if (rootDirectory) await log(`[stage:sync-git] Building from ${rootDirectory}/ inside the repository`);
+
     // ─── Stage 2 & 3: Parallel — Sync Git + Provision Server ─────
     const [gitResult, serverResult] = await Promise.all([
-      stageSyncGit({ tenantId, gitConnectionId, repo, branch, log }),
+      stageSyncGit({ tenantId, gitConnectionId, repo, branch, rootDirectory, log }),
       stageProvisionServer({ projectId: projectId || deploymentId, providerId: event.providerId, tenantId, instanceType: event.instanceType, region: event.region, client, log }),
     ]);
     await checkpoint();
